@@ -1,6 +1,5 @@
 import re
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
 
 from sentinelguard.updates.update_checker import (
     ReleaseInfo,
@@ -8,8 +7,10 @@ from sentinelguard.updates.update_checker import (
 )
 
 
-# Paket metadata yoksa (or. PyInstaller exe) bu kullanilir.
-FALLBACK_VERSION = "0.1.2"
+# Calisan uygulamanin surumu. Her release'te pyproject.toml,
+# installer ve arayuz etiketiyle birlikte guncellenir.
+APP_VERSION = "0.1.2"
+FALLBACK_VERSION = APP_VERSION
 
 _PATTERN = re.compile(
     r"^v?(\d+)\.(\d+)\.(\d+)"
@@ -54,12 +55,9 @@ class Version:
 def get_current_version() -> Version:
     """Calisan uygulamanin surumunu dondurur."""
 
-    try:
-        text = version("sentinelguard")
-    except PackageNotFoundError:
-        text = FALLBACK_VERSION
-
-    return Version.parse(text)
+    # Paket metadata'si (egg-info) eski kalabilir ve exe'ye eski
+    # surumle girer; bu yuzden tek kaynak APP_VERSION'dur.
+    return Version.parse(APP_VERSION)
 
 
 class VersionManager:

@@ -583,6 +583,52 @@ class MainWindow(ctk.CTkFrame):
         except Exception:
             self.camera_switch.select()
 
+        motion_card = ctk.CTkFrame(
+            page, fg_color=CARD, corner_radius=16,
+            border_width=1, border_color=BORDER,
+        )
+        motion_card.pack(fill="x", pady=(16, 0))
+        ctk.CTkLabel(
+            motion_card, text="Kaldırma Alarmı",
+            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+        ).pack(anchor="w", padx=24, pady=(24, 7))
+        ctk.CTkLabel(
+            motion_card,
+            text=(
+                "Kamera yalnızca koruma açıkken çalışır. Görüntü kaydedilmez "
+                "ve hiçbir yere gönderilmez."
+            ),
+            font=ctk.CTkFont(size=12), text_color=MUTED,
+            wraplength=430, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 17))
+
+        motion_ready = (
+            self.on_get_motion_settings is not None
+            and self.on_set_motion_settings is not None
+        )
+        self.motion_switch = ctk.CTkSwitch(
+            motion_card, text="Cihaz kaldırılınca siren çal",
+            text_color=TEXT, command=self._on_motion_switch,
+            state="normal" if motion_ready else "disabled",
+        )
+        self.motion_switch.pack(anchor="w", padx=24, pady=(0, 14))
+        self.motion_sensitivity = ctk.CTkSegmentedButton(
+            motion_card, values=list(self._SENSITIVITY_LABELS.values()),
+            command=self._on_motion_sensitivity,
+            state="normal" if motion_ready else "disabled",
+        )
+        self.motion_sensitivity.pack(anchor="w", padx=24, pady=(0, 24))
+        self._motion_enabled = True
+        self._motion_level = "medium"
+        if self.on_get_motion_settings is not None:
+            try:
+                enabled, level = self.on_get_motion_settings()
+                if level in self._SENSITIVITY_LABELS:
+                    self._motion_enabled, self._motion_level = bool(enabled), level
+            except Exception as error:
+                print(f"Kaldırma alarmı ayarı okunamadı: {error}")
+        self._show_motion_state()
+
         update_card = ctk.CTkFrame(
             page, fg_color=CARD, corner_radius=16,
             border_width=1, border_color=BORDER,
@@ -629,6 +675,40 @@ class MainWindow(ctk.CTkFrame):
                     self.camera_switch.select()
                 else:
                     self.camera_switch.deselect()
+
+    _SENSITIVITY_LABELS = {"low": "Düşük", "medium": "Orta", "high": "Yüksek"}
+
+    def _show_motion_state(self):
+        # Arayuzu son kaydedilen degerlere esitle.
+        if self._motion_enabled:
+            self.motion_switch.select()
+        else:
+            self.motion_switch.deselect()
+        self.motion_sensitivity.set(self._SENSITIVITY_LABELS[self._motion_level])
+        if self.on_set_motion_settings is not None and self.on_get_motion_settings is not None:
+            self.motion_sensitivity.configure(
+                state="normal" if self._motion_enabled else "disabled"
+            )
+
+    def _save_motion(self, enabled, level):
+        if self.on_set_motion_settings is None:
+            return
+        try:
+            self.on_set_motion_settings(enabled, level)
+            self._motion_enabled, self._motion_level = enabled, level
+        except Exception as error:
+            print(f"Kaldırma alarmı ayarı kaydedilemedi: {error}")
+        # Basarisizsa onceki degerlere don.
+        self._show_motion_state()
+
+    def _on_motion_switch(self):
+        self._save_motion(bool(self.motion_switch.get()), self._motion_level)
+
+    def _on_motion_sensitivity(self, label):
+        for key, text in self._SENSITIVITY_LABELS.items():
+            if text == label:
+                self._save_motion(self._motion_enabled, key)
+                return
 
     def set_update_status(self, text):
         self.update_status_var.set(text)

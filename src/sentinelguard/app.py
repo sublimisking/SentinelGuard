@@ -15,9 +15,16 @@ from sentinelguard.core.camera_capture import (
     save_camera_enabled,
 )
 from sentinelguard.core.event_store import EventStore
+from sentinelguard.core.motion_settings import (
+    load_motion_enabled,
+    load_motion_sensitivity,
+    save_motion_enabled,
+    save_motion_sensitivity,
+)
 from sentinelguard.core.pin_manager import check_pin_strength
 from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.monitors.input_monitor import InputMonitor
+from sentinelguard.monitors.motion_monitor import MotionMonitor
 from sentinelguard.monitors.power_monitor import PowerMonitor
 from sentinelguard.monitors.usb_monitor import USBMonitor
 from sentinelguard.ui.audio_settings_window import AudioSettingsWindow
@@ -97,6 +104,13 @@ class SentinelGuardApp:
         self.power_monitor = PowerMonitor(self.event_router)
         self.usb_monitor = USBMonitor(self.event_router)
         self.input_monitor = InputMonitor(self.event_router)
+        # Kaldirma alarmi hatasi korumayi asla durdurmamali.
+        self._motion_unavailable_logged = False
+        try:
+            self.motion_monitor = MotionMonitor(self.event_router)
+        except Exception as error:
+            self.motion_monitor = None
+            print(f"Hareket izleme başlatılamadı: {error}")
 
         self.main_window = MainWindow(
             root,
@@ -108,6 +122,8 @@ class SentinelGuardApp:
             on_delete_photo=self.delete_photo,
             on_get_camera_enabled=self.get_camera_enabled,
             on_set_camera_enabled=self.set_camera_enabled,
+            on_get_motion_settings=self.get_motion_settings,
+            on_set_motion_settings=self.set_motion_settings,
             on_check_update=self.check_updates if update_controller else None,
             on_install_update=self.install_update if update_controller else None,
         )
@@ -160,6 +176,25 @@ class SentinelGuardApp:
     def set_camera_enabled(self, enabled):
         save_camera_enabled(enabled, self._settings_path())
 
+    def get_motion_settings(self):
+        path = self._settings_path()
+        return load_motion_enabled(path), load_motion_sensitivity(path)
+
+    def set_motion_settings(self, enabled, sensitivity):
+        path = self._settings_path()
+        save_motion_sensitivity(sensitivity, path)
+        save_motion_enabled(enabled, path)
+
+    def _report_motion_unavailable(self):
+        # Oturum basina tek kayit.
+        if getattr(self, "_motion_unavailable_logged", False):
+            return
+        self._motion_unavailable_logged = True
+        self._log_event(
+            "MOTION_UNAVAILABLE", "system",
+            "Kaldırma alarmı kapalı, kamera açılamadı",
+        )
+
     def list_photos(self):
         camera = getattr(self, "camera_capture", None)
         if camera is None:
@@ -180,9 +215,18 @@ class SentinelGuardApp:
             if not self.get_camera_enabled():
                 return
             # Thread yalnizca kuyruga yazar; veritabanina ana thread yazar.
-            camera.capture_async(
-                lambda path, error: self._photo_results.put((path, error))
-            )
+            def on_done(path, error):
+                self._photo_results.put((path, error))
+
+            # Hareket izleme kamerayi tutuyorsa hazir kareyi kaydet.
+            frame = None
+            motion = getattr(self, "motion_monitor", None)
+            if motion is not None and motion.running:
+                frame = motion.latest_frame()
+            if frame is not None:
+                camera.capture_async(on_done, frame=frame)
+            else:
+                camera.capture_async(on_done)
         except Exception as error:
             self._log_event("PHOTO_FAILED", "system", "Kamera başlatılamadı")
             print(f"Kamera hatası: {error}")
@@ -416,10 +460,26 @@ class SentinelGuardApp:
             self.status_var.set(f"Koruma başlatılamadı: {error}")
             return
 
+        self._start_motion_monitor()
         self.next_power_check = time.monotonic()
         self._log_event("ARMED", "system", "Koruma etkinleştirildi")
         self.status_var.set("Koruma aktif.")
         self.root.withdraw()
+
+    def _start_motion_monitor(self):
+        # Kamera hatasi korumayi asla iptal etmez.
+        self._motion_unavailable_logged = False
+        motion = getattr(self, "motion_monitor", None)
+        if motion is None:
+            return
+        try:
+            path = self._settings_path()
+            if not load_motion_enabled(path):
+                return
+            motion.start_session(load_motion_sensitivity(path))
+        except Exception as error:
+            print(f"Kaldırma alarmı başlatılamadı: {error}")
+            self._report_motion_unavailable()
 
     def show_pin_window(self):
         if self.security_manager.is_armed and not self.pin_window.is_visible:
@@ -441,6 +501,11 @@ class SentinelGuardApp:
                     self.next_power_check = time.monotonic() + 0.5
 
                 self.input_monitor.check_input()
+                motion = getattr(self, "motion_monitor", None)
+                if motion is not None:
+                    motion.check_motion()
+                    if motion.take_error() is not None:
+                        self._report_motion_unavailable()
                 if self.security_manager.check_pin_timeout():
                     self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
                     self._record_alarm_start()
@@ -462,10 +527,13 @@ class SentinelGuardApp:
 
     def stop_monitors(self):
         for monitor in (
+            getattr(self, "motion_monitor", None),
             self.input_monitor,
             self.usb_monitor,
             self.power_monitor,
         ):
+            if monitor is None:
+                continue
             try:
                 monitor.stop_session()
             except Exception as error:

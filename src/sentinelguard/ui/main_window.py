@@ -43,6 +43,8 @@ class MainWindow(ctk.CTkFrame):
         on_delete_photo=None,
         on_get_camera_enabled=None,
         on_set_camera_enabled=None,
+        on_get_motion_settings=None,
+        on_set_motion_settings=None,
         on_check_update=None,
         on_install_update=None,
     ):
@@ -57,6 +59,8 @@ class MainWindow(ctk.CTkFrame):
         self.on_delete_photo = on_delete_photo
         self.on_get_camera_enabled = on_get_camera_enabled
         self.on_set_camera_enabled = on_set_camera_enabled
+        self.on_get_motion_settings = on_get_motion_settings
+        self.on_set_motion_settings = on_set_motion_settings
         # PhotoImage referanslari tutulmazsa Tk resmi siler.
         self._photo_refs = []
         self.on_check_update = on_check_update

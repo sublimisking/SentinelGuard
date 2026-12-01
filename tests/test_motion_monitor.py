@@ -157,12 +157,49 @@ def test_latest_frame_is_none_before_first_frame_and_a_copy_after():
     monitor, _, _ = make(camera=FakeCamera(still_reads=1000))
     assert monitor.latest_frame() is None
     monitor.start_session()
+    assert wait_until(lambda: monitor.latest_frame() is not None)
+    # Thread durunca _latest sabit kalir; kopya degilse asagidaki yazma sizar
+    monitor.stop_session()
+    frame = monitor.latest_frame()
+    frame[:] = 0
+    again = monitor.latest_frame()
+    assert again is not frame
+    assert again.max() > 0
+
+
+def test_stale_thread_cannot_write_into_next_session():
+    gate = threading.Event()
+    calls = []
+
+    def opener():
+        calls.append(1)
+        if len(calls) == 1:
+            gate.wait(5.0)
+            raise RuntimeError("gec basarisizlik")
+        return FakeCamera(still_reads=10**9)
+
+    router = Mock()
+    monitor = MotionMonitor(
+        router,
+        open_camera=opener,
+        frame_interval=0.001,
+        settle_seconds=0.0,
+        join_timeout=0.05,
+    )
+    monitor.start_session()
+    assert wait_until(lambda: len(calls) == 1)
+    old_thread = monitor._thread
+    monitor.stop_session()  # eski thread open icinde takili
+    assert old_thread.is_alive()
+    monitor.start_session()
     try:
         assert wait_until(lambda: monitor.latest_frame() is not None)
-        frame = monitor.latest_frame()
-        frame[:] = 0
-        again = monitor.latest_frame()
-        assert again is not frame
-        assert again.max() > 0
+        gate.set()
+        old_thread.join(2.0)
+        assert not old_thread.is_alive()
+        assert monitor.take_error() is None
+        assert monitor.check_motion() is False
+        router.handle_event.assert_not_called()
     finally:
+        gate.set()
         monitor.stop_session()

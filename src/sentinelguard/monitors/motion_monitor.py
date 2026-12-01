@@ -33,12 +33,14 @@ class MotionMonitor:
         frame_interval: float = 0.2,
         clock=time.monotonic,
         settle_seconds: float = 10.0,
+        join_timeout: float = STOP_JOIN_SECONDS,
     ) -> None:
         self.event_router = event_router
         self._open_camera = open_camera or _default_open_camera
         self._frame_interval = frame_interval
         self._clock = clock
         self._settle_seconds = settle_seconds
+        self._join_timeout = join_timeout
 
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -75,7 +77,7 @@ class MotionMonitor:
         thread = self._thread
         self._stop_event.set()
         if thread is not None and thread is not threading.current_thread():
-            thread.join(STOP_JOIN_SECONDS)
+            thread.join(self._join_timeout)
         self._thread = None
 
     def check_motion(self) -> bool:
@@ -98,15 +100,17 @@ class MotionMonitor:
 
     # --- Ic ayrintilar ---
 
-    def _set_error(self, message: str) -> None:
+    def _set_error(self, message: str, stop: threading.Event) -> None:
+        # Eski oturumun thread'i yeni oturumun durumuna yazmasin
         with self._lock:
-            self._error = message
+            if not stop.is_set():
+                self._error = message
 
     def _run(self, sensitivity: str, stop: threading.Event) -> None:
         try:
             camera = self._open_camera()
         except Exception as error:
-            self._set_error(str(error) or "Kamera açılamadı.")
+            self._set_error(str(error) or "Kamera açılamadı.", stop)
             return
         try:
             if stop.is_set():
@@ -127,10 +131,13 @@ class MotionMonitor:
                     fail_since = None
                     error_reported = False
                     with self._lock:
-                        self._latest = frame.copy()
+                        if not stop.is_set():
+                            self._latest = frame.copy()
                     try:
                         if detector.update(frame, now):
-                            self._motion_flag.set()
+                            with self._lock:
+                                if not stop.is_set():
+                                    self._motion_flag.set()
                     except Exception as error:
                         print(f"Hareket algılama hatası: {error}")
                 else:
@@ -138,7 +145,7 @@ class MotionMonitor:
                         fail_since = now
                     elif now - fail_since >= READ_FAIL_SECONDS and not error_reported:
                         error_reported = True
-                        self._set_error(READ_ERROR_MESSAGE)
+                        self._set_error(READ_ERROR_MESSAGE, stop)
                 stop.wait(self._frame_interval)
         finally:
             try:

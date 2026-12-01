@@ -153,9 +153,10 @@ class CameraCapture:
 
     # --- Disariya acik ---
 
-    def capture_async(self, on_done) -> bool:
+    def capture_async(self, on_done, frame=None) -> bool:
         """Arka planda ceker. on_done(path | None, hata_metni | None).
 
+        frame verilirse kamera acilmaz; hazir kare JPEG olarak yazilir.
         on_done, capture thread'inden cagrilir; UI'ye dokunmamalidir.
         Onceki cekim suruyorsa yenisi baslatilmaz.
         """
@@ -164,7 +165,7 @@ class CameraCapture:
                 return False
             self._thread = threading.Thread(
                 target=self._run,
-                args=(on_done,),
+                args=(on_done, frame),
                 daemon=True,
                 name="SentinelGuardCamera",
             )
@@ -201,6 +202,12 @@ class CameraCapture:
                     raise RuntimeError("Kameradan görüntü alınamadı.")
         finally:
             camera.release()
+
+        return self.save_frame(frame)
+
+    def save_frame(self, frame) -> Path:
+        """Hazir kareyi JPEG olarak yazar ve eski fotograflari temizler."""
+        import cv2
 
         self.captures_dir.mkdir(parents=True, exist_ok=True)
         path = self._new_photo_path()
@@ -257,9 +264,12 @@ class CameraCapture:
 
     # --- Ic ayrintilar ---
 
-    def _run(self, on_done) -> None:
+    def _run(self, on_done, frame=None) -> None:
         try:
-            path = self.capture_with_retries()
+            if frame is not None:
+                path = self.save_frame(frame)
+            else:
+                path = self.capture_with_retries()
             result = (path, None)
         except Exception as error:
             result = (None, str(error) or PRIVACY_HINT)

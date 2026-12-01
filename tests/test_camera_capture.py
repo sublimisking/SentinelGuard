@@ -133,6 +133,57 @@ def test_async_reports_failure_without_raising(tmp_path, fake_cv2):
     assert result["error"]
 
 
+def test_capture_async_with_frame_does_not_open_camera(tmp_path, fake_cv2):
+    done = threading.Event()
+    result = {}
+
+    def on_done(path, error):
+        result["path"], result["error"] = path, error
+        done.set()
+
+    camera = make_camera(tmp_path)
+    assert camera.capture_async(on_done, frame=object())
+    assert done.wait(5)
+    assert FakeVideoCapture.created == 0
+    assert result["error"] is None
+    assert result["path"].is_file()
+
+
+def test_capture_with_frame_respects_max_photos(tmp_path, fake_cv2):
+    camera = make_camera(tmp_path)
+    captures = tmp_path / "captures"
+    captures.mkdir()
+    for index in range(5):
+        (captures / f"2026-01-01_00-00-0{index}.jpg").write_bytes(b"x")
+
+    newest = camera.save_frame(object())
+
+    names = sorted(p.name for p in captures.glob("*.jpg"))
+    assert len(names) == 5
+    assert "2026-01-01_00-00-00.jpg" not in names
+    assert newest.name in names
+    assert FakeVideoCapture.created == 0
+
+
+def test_save_frame_write_failure_reports_error(tmp_path, fake_cv2):
+    fake_cv2.imwrite = lambda path, frame, params: False
+    camera = make_camera(tmp_path)
+    with pytest.raises(RuntimeError, match="diske yazılamadı"):
+        camera.save_frame(object())
+
+    done = threading.Event()
+    result = {}
+
+    def on_done(path, error):
+        result["path"], result["error"] = path, error
+        done.set()
+
+    assert camera.capture_async(on_done, frame=object())
+    assert done.wait(5)
+    assert result["path"] is None
+    assert "diske yazılamadı" in result["error"]
+
+
 def test_camera_setting_defaults_on_and_keeps_other_keys(tmp_path):
     settings = tmp_path / "settings.json"
     assert load_camera_enabled(settings) is True

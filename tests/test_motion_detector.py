@@ -122,9 +122,41 @@ def test_triggers_only_once_until_reset():
     assert results == [False, False, True]
 
 
-def test_none_frame_and_size_change_do_not_crash():
+def test_threshold_is_inclusive(monkeypatch):
+    from sentinelguard.monitors import motion_detector as md
+
+    base = _textured()
+    changed = _brighten_rows(base, 0.5)
+    probe, _ = _ready("high")
+    probe.update(changed, 11.0)
+    exact = probe.last_ratio
+    assert 0.4 < exact < 0.7
+
+    # Esik tam olarak olculen orana esitlenir: ">=" ile tetiklenmeli
+    monkeypatch.setitem(md.SENSITIVITY_THRESHOLDS, "exact", exact)
+    det, _ = _ready("exact")
+    results = [det.update(changed, 11.0 + i) for i in range(3)]
+    assert det.last_ratio == exact
+    assert results == [False, False, True]
+
+
+def test_none_frame_does_not_crash():
     det, base = _ready()
     assert det.update(None, 11.0) is False
-    big = np.random.default_rng(3).integers(0, 255, (240, 320, 3), dtype=np.uint8)
+    assert det.update(base, 12.0) is False
+
+
+def test_size_change_retakes_reference_without_alarm():
+    det, base = _ready()
+    big_a = np.random.default_rng(3).integers(0, 255, (240, 320, 3), dtype=np.uint8)
+    # Boyut degisti, icerik cok farkli: alarm yok, kare yeni referans olur
+    assert det.update(big_a, 11.0) is False
+    assert det.last_ratio == 0.0
     for i in range(5):
-        assert det.update(big, 12.0 + i) is False
+        assert det.update(big_a, 12.0 + i) is False
+        assert det.last_ratio < 0.01
+    # Ayni boyutlu farkli kare yeni referansa gore karsilastirilir
+    big_b = np.clip(big_a.astype(np.int16) + 100, 0, 255).astype(np.uint8)
+    results = [det.update(big_b, 20.0 + i) for i in range(3)]
+    assert det.last_ratio > 0.7
+    assert results == [False, False, True]

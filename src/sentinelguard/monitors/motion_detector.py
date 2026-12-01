@@ -37,6 +37,7 @@ class MotionDetector:
         """Ayrilma suresini now'dan baslatir, referansi siler, tetigi acar."""
         self._settle_until = now + self._settle_seconds
         self._reference: np.ndarray | None = None
+        self._raw_shape: tuple | None = None
         self._consecutive = 0
         self._triggered = False
         self.last_ratio = 0.0
@@ -54,9 +55,12 @@ class MotionDetector:
         try:
             current = self._process(frame)
         except cv2.error:
+            # Bozuk kare: sessizce atla
             return False
 
-        if self._reference is None or self._reference.shape != current.shape:
+        if self._reference is None or self._raw_shape != frame.shape:
+            # Ilk kare ya da boyut degisti: referans yeniden alinir
+            self._raw_shape = frame.shape
             self._reference = current.astype(np.float32)
             self._consecutive = 0
             self.last_ratio = 0.0
@@ -72,7 +76,7 @@ class MotionDetector:
                 current.astype(np.float32), self._reference, REFERENCE_ALPHA
             )
 
-        if ratio > self._threshold:
+        if ratio >= self._threshold:
             self._consecutive += 1
         else:
             self._consecutive = 0

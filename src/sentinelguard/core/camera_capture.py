@@ -62,19 +62,26 @@ def load_camera_enabled(settings_path: str | Path | None = None) -> bool:
     return True
 
 
-def save_camera_enabled(
-    enabled: bool, settings_path: str | Path | None = None
+def save_setting(
+    section: str, key: str, value, settings_path: str | Path | None = None
 ) -> None:
+    """settings.json icinde section.key degerini yazar, digerlerini korur."""
     path = Path(settings_path) if settings_path else default_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
 
     settings = _read_settings(path)
-    if not isinstance(settings.get("camera"), dict):
-        settings["camera"] = {}
-    settings["camera"]["enabled"] = bool(enabled)
+    if not isinstance(settings.get(section), dict):
+        settings[section] = {}
+    settings[section][key] = value
 
     with open(path, "w", encoding="utf-8") as file:
         json.dump(settings, file, indent=4)
+
+
+def save_camera_enabled(
+    enabled: bool, settings_path: str | Path | None = None
+) -> None:
+    save_setting("camera", "enabled", bool(enabled), settings_path)
 
 
 # --- Onizleme: Pillow olmadan, cv2 ile PNG uretip Tk PhotoImage'a verir ---

@@ -1,0 +1,168 @@
+"""MotionMonitor testleri: sahte kamera ve Mock event_router, gercek kamera yok."""
+
+import itertools
+import threading
+import time
+from unittest.mock import Mock
+
+import numpy as np
+
+from sentinelguard.monitors.motion_monitor import MotionMonitor
+
+W, H = 160, 120
+
+
+def _base() -> np.ndarray:
+    rng = np.random.default_rng(0)
+    gray = rng.integers(50, 150, size=(H, W), dtype=np.uint8)
+    return np.dstack([gray, gray, gray])
+
+
+def _changed() -> np.ndarray:
+    return np.clip(_base().astype(np.int16) + 100, 0, 255).astype(np.uint8)
+
+
+class FakeCamera:
+    """Ilk still_reads karede sabit sahne, sonra degismis sahne verir."""
+
+    def __init__(self, still_reads=4, fail_after=None):
+        self.still_reads = still_reads
+        self.fail_after = fail_after
+        self.reads = 0
+        self.released = threading.Event()
+
+    def read(self):
+        self.reads += 1
+        if self.fail_after is not None and self.reads > self.fail_after:
+            return False, None
+        frame = _base() if self.reads <= self.still_reads else _changed()
+        return True, frame
+
+    def release(self):
+        self.released.set()
+
+
+def wait_until(predicate, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.005)
+    return predicate()
+
+
+def make(camera=None, opener=None, clock=time.monotonic):
+    router = Mock()
+    camera = camera or FakeCamera()
+    monitor = MotionMonitor(
+        router,
+        open_camera=opener or (lambda: camera),
+        frame_interval=0.001,
+        clock=clock,
+        settle_seconds=0.0,
+    )
+    return monitor, router, camera
+
+
+def monitor_threads():
+    return [t for t in threading.enumerate() if t.name == "SentinelGuardMotion"]
+
+
+def test_triggers_motion_event_on_main_thread_call_only():
+    monitor, router, _ = make()
+    monitor.start_session("high")
+    try:
+        assert wait_until(lambda: monitor._motion_flag.is_set())
+        router.handle_event.assert_not_called()
+        assert monitor.check_motion() is True
+        router.handle_event.assert_called_once_with("MOTION_DETECTED")
+    finally:
+        monitor.stop_session()
+
+
+def test_motion_event_sent_once_per_session():
+    monitor, router, _ = make()
+    monitor.start_session("high")
+    try:
+        assert wait_until(lambda: monitor._motion_flag.is_set())
+        assert monitor.check_motion() is True
+        assert monitor.check_motion() is False
+        assert router.handle_event.call_count == 1
+    finally:
+        monitor.stop_session()
+
+
+def test_camera_open_failure_sets_error_and_does_not_raise():
+    def failing():
+        raise RuntimeError("kamera yok")
+
+    monitor, router, _ = make(opener=failing)
+    monitor.start_session()
+    try:
+        assert wait_until(lambda: monitor._error is not None)
+        assert monitor.take_error() == "kamera yok"
+        assert monitor.take_error() is None
+        assert monitor.check_motion() is False
+        router.handle_event.assert_not_called()
+    finally:
+        monitor.stop_session()
+
+
+def test_read_failures_mid_session_set_error_and_thread_survives():
+    ticks = itertools.count()
+    camera = FakeCamera(still_reads=1000, fail_after=2)
+    monitor, _, _ = make(camera=camera, clock=lambda: float(next(ticks)))
+    monitor.start_session()
+    try:
+        assert wait_until(lambda: monitor._error is not None)
+        assert monitor.take_error()
+        assert monitor.take_error() is None
+        assert monitor.running
+    finally:
+        monitor.stop_session()
+
+
+def test_stop_session_releases_camera_and_joins():
+    monitor, _, camera = make(camera=FakeCamera(still_reads=1000))
+    monitor.start_session()
+    assert wait_until(lambda: camera.reads > 0)
+    monitor.stop_session()
+    assert camera.released.is_set()
+    assert not monitor.running
+    assert monitor_threads() == []
+    monitor.stop_session()  # ikinci cagri guvenli
+
+
+def test_stop_session_safe_when_never_started():
+    monitor, _, _ = make()
+    monitor.stop_session()
+    assert not monitor.running
+
+
+def test_restart_after_stop_works_and_leaves_single_thread():
+    monitor, _, _ = make(camera=FakeCamera(still_reads=1000))
+    monitor.start_session()
+    monitor.stop_session()
+    monitor.start_session()
+    monitor.start_session()  # calisirken tekrar: eskisi durdurulur
+    try:
+        assert wait_until(lambda: monitor.running)
+        assert len(monitor_threads()) == 1
+    finally:
+        monitor.stop_session()
+    assert monitor_threads() == []
+
+
+def test_latest_frame_is_none_before_first_frame_and_a_copy_after():
+    monitor, _, _ = make(camera=FakeCamera(still_reads=1000))
+    assert monitor.latest_frame() is None
+    monitor.start_session()
+    try:
+        assert wait_until(lambda: monitor.latest_frame() is not None)
+        frame = monitor.latest_frame()
+        frame[:] = 0
+        again = monitor.latest_frame()
+        assert again is not frame
+        assert again.max() > 0
+    finally:
+        monitor.stop_session()

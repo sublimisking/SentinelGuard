@@ -114,6 +114,22 @@ def make_png_base64(photo_path: str | Path, max_size: int) -> str | None:
         return None
 
 
+def open_camera(cv2):
+    """Once CAP_DSHOW, olmazsa varsayilan backend ile kamerayi acar."""
+    backends = [getattr(cv2, "CAP_DSHOW", None), None]
+    for backend in backends:
+        camera = (
+            cv2.VideoCapture(0)
+            if backend is None
+            else cv2.VideoCapture(0, backend)
+        )
+        if camera is not None and camera.isOpened():
+            return camera
+        if camera is not None:
+            camera.release()
+    raise RuntimeError(PRIVACY_HINT)
+
+
 class CameraCapture:
     """Tek kare ceker; en fazla max_photos fotografi diskte tutar."""
 
@@ -253,18 +269,7 @@ class CameraCapture:
             print(f"Kamera sonucu iletilemedi: {error}")
 
     def _open_camera(self, cv2):
-        backends = [getattr(cv2, "CAP_DSHOW", None), None]
-        for backend in backends:
-            camera = (
-                cv2.VideoCapture(0)
-                if backend is None
-                else cv2.VideoCapture(0, backend)
-            )
-            if camera is not None and camera.isOpened():
-                return camera
-            if camera is not None:
-                camera.release()
-        raise RuntimeError(PRIVACY_HINT)
+        return open_camera(cv2)
 
     def _new_photo_path(self) -> Path:
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")

@@ -61,3 +61,20 @@ def test_missing_callbacks_disabled(root):
     window = MainWindow(root, on_arm=lambda: None, on_audio_settings=lambda: None)
     assert window.motion_switch.cget("state") == "disabled"
     assert window.motion_sensitivity.cget("state") == "disabled"
+
+
+def test_home_page_shows_lift_and_camera_sensor_cards(root):
+    window, _ = make(root)
+    labels = window._motion_card_labels
+    assert set(labels) == {"lift", "cover"}
+    assert labels["lift"][1].cget("text") == "Cihazın yerinden kalkması"
+    assert labels["cover"][1].cget("text") == "Lensin örtülmesi"
+
+
+def test_sensor_cards_dim_when_lift_alarm_is_off(root):
+    window, _ = make(root, state=(False, "medium"))
+    for _, description_label, _ in window._motion_card_labels.values():
+        assert description_label.cget("text") == "Kapalı (Ayarlar)"
+    window.motion_switch.select()
+    window._on_motion_switch()
+    assert window._motion_card_labels["lift"][1].cget("text") == "Cihazın yerinden kalkması"

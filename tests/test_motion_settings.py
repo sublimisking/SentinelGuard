@@ -19,7 +19,7 @@ def test_defaults_when_file_missing(tmp_path):
 
 
 def test_thresholds():
-    assert SENSITIVITY_THRESHOLDS == {"low": 0.75, "medium": 0.60, "high": 0.40}
+    assert SENSITIVITY_THRESHOLDS == {"low": 0.60, "medium": 0.45, "high": 0.30}
 
 
 def test_roundtrip_enabled_and_sensitivity(tmp_path):

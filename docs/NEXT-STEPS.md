@@ -14,7 +14,7 @@ Bu not, token/oturum bittiğinde işe kaldığın yerden devam etmek içindir.
 ## Gerçek denemeden sonra yapılanlar (2026-12-02)
 Kullanıcı gerçek PC'de denedi: Düşük ayarda kaldırma alarm vermedi, Orta/Yüksek çalıştı ama
 alarm ~2 sn geç çalıyordu, parmakla lens kapatınca alarm yoktu. Yapılanlar:
-- Eşikler indirildi: Düşük %75, Orta %60, Yüksek %40 (tahmin; `tools/camera_probe.py` ile ayarlanmalı).
+- Eşikler iki kez indirildi; şimdi Düşük %60, Orta %45, Yüksek %30 (tahmin; `tools/camera_probe.py` ile ayarlanmalı).
 - Algılama: 2 ardışık kare (önceden 3), 0,1 sn aralık, kamera sürekli okunuyor (eski kare birikmesin).
 - Yeni `CAMERA_OBSTRUCTED` alarmı: kare düz/karanlıksa (kontrast < 6 ya da parlaklık < 20)
   0,5 sn sürerse doğrudan siren. Düz kare asla referans olmaz.

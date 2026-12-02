@@ -175,17 +175,18 @@ def test_partial_occlusion_does_not_freeze_reference_while_light_drifts():
     assert results == [False, False, True]
 
 
-def test_sensitivity_high_triggers_at_55_percent_change_medium_does_not():
+def test_sensitivity_high_triggers_at_38_percent_change_medium_does_not():
     base = _textured()
-    changed = _replace_rows(base, 0.55)
+    changed = _replace_rows(base, 0.38)
 
     high, _ = _ready("high")
     results = [high.update(changed, 11.0 + i) for i in range(3)]
     assert results == [False, False, True]
 
-    medium, _ = _ready("medium")
-    for i in range(10):
-        assert medium.update(changed, 11.0 + i) is False
+    for level in ("medium", "low"):
+        det, _ = _ready(level)
+        for i in range(10):
+            assert det.update(changed, 11.0 + i) is False
 
 
 def test_triggers_only_once_until_reset():

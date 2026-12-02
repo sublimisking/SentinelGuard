@@ -205,25 +205,37 @@ class MainWindow(ctk.CTkFrame):
         for column in range(3):
             sensor_frame.grid_columnconfigure(column, weight=1, uniform="sensor")
 
+        # (anahtar, baslik, aciklama): anahtari olan kartlar kaldirma alarmi
+        # ayarina gore guncellenir (_refresh_motion_cards).
         sensors = (
-            ("GÜÇ", "Adaptör bağlantısı"),
-            ("USB", "Cihaz değişimleri"),
-            ("GİRİŞ", "Klavye ve fare"),
+            (None, "GÜÇ", "Adaptör bağlantısı"),
+            (None, "USB", "Cihaz değişimleri"),
+            (None, "GİRİŞ", "Klavye ve fare"),
+            ("lift", "KALDIRMA", "Cihazın yerinden kalkması"),
+            ("cover", "KAMERA", "Lensin örtülmesi"),
         )
-        for column, (name, description) in enumerate(sensors):
+        self._motion_card_labels = {}
+        for index, (key, name, description) in enumerate(sensors):
+            row, column = divmod(index, 3)
             card = ctk.CTkFrame(
                 sensor_frame, fg_color=CARD, corner_radius=12,
                 border_width=1, border_color=BORDER,
             )
-            card.grid(row=0, column=column, sticky="nsew", padx=5)
-            ctk.CTkLabel(
+            card.grid(row=row, column=column, sticky="nsew", padx=5, pady=5)
+            name_label = ctk.CTkLabel(
                 card, text=name, font=ctk.CTkFont(size=16, weight="bold"),
                 text_color=PRIMARY,
-            ).pack(pady=(15, 5))
-            ctk.CTkLabel(
+            )
+            name_label.pack(pady=(15, 5))
+            description_label = ctk.CTkLabel(
                 card, text=description, font=ctk.CTkFont(size=11),
                 text_color=MUTED,
-            ).pack(pady=(0, 15))
+            )
+            description_label.pack(pady=(0, 15))
+            if key is not None:
+                self._motion_card_labels[key] = (
+                    name_label, description_label, description
+                )
 
         self.arm_button = ctk.CTkButton(
             page, text="Korumayı Etkinleştir", height=50,
@@ -688,6 +700,19 @@ class MainWindow(ctk.CTkFrame):
         if self.on_set_motion_settings is not None and self.on_get_motion_settings is not None:
             self.motion_sensitivity.configure(
                 state="normal" if self._motion_enabled else "disabled"
+            )
+        self._refresh_motion_cards()
+
+    def _refresh_motion_cards(self):
+        # Ana ekrandaki kaldirma/kamera kartlari ayar kapaliyken soluk gorunur.
+        labels = getattr(self, "_motion_card_labels", None)
+        if not labels:
+            return
+        enabled = getattr(self, "_motion_enabled", True)
+        for name_label, description_label, description in labels.values():
+            name_label.configure(text_color=PRIMARY if enabled else MUTED)
+            description_label.configure(
+                text=description if enabled else "Kapalı (Ayarlar)"
             )
 
     def _save_motion(self, enabled, level):

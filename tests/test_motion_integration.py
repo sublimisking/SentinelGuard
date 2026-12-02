@@ -13,6 +13,7 @@ from sentinelguard.core.motion_settings import (
     save_motion_enabled,
     save_motion_sensitivity,
 )
+from sentinelguard.monitors.motion_monitor import MotionMonitor
 
 
 def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
@@ -28,6 +29,7 @@ def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
     app.alarm_manager = SimpleNamespace(alarm_active=True, start_alarm=Mock())
     app.security_manager = Mock()
     app.security_manager.is_armed = True
+    app.security_manager.pin_deadline = None
     app.security_manager.check_pin_timeout.return_value = False
     app.pin_manager = Mock()
     app._lock_pin_record = Mock()
@@ -66,6 +68,30 @@ def test_motion_not_started_when_setting_disabled(tmp_path):
     assert "ARMED" in codes(app)
 
 
+MOTION_ARMED_STATUS = (
+    "Koruma aktif. Kaldırma alarmı açık: kamera koruma boyunca açık kalır."
+)
+
+
+def test_armed_status_mentions_camera_when_motion_enabled(tmp_path):
+    app = make_app(tmp_path, True)
+    app.activate_protection()
+    app.status_var.set.assert_called_with(MOTION_ARMED_STATUS)
+
+
+def test_armed_status_plain_when_motion_disabled(tmp_path):
+    app = make_app(tmp_path, False)
+    app.activate_protection()
+    app.status_var.set.assert_called_with("Koruma aktif.")
+
+
+def test_armed_status_plain_when_motion_start_fails(tmp_path):
+    app = make_app(tmp_path, True)
+    app.motion_monitor.start_session.side_effect = RuntimeError("kamera yok")
+    app.activate_protection()
+    app.status_var.set.assert_called_with("Koruma aktif.")
+
+
 def test_stop_monitors_stops_motion_monitor(tmp_path):
     app = make_app(tmp_path)
     app.stop_monitors()
@@ -83,6 +109,33 @@ def test_tick_does_not_check_motion_when_disarmed(tmp_path):
     app.security_manager.is_armed = False
     app.tick()
     app.motion_monitor.check_motion.assert_not_called()
+
+
+def test_tick_ignores_motion_while_pin_window_open(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.pin_deadline = 123.0
+    app.motion_monitor.take_error.return_value = "Kamera açılamadı"
+    app.tick()
+    app.motion_monitor.check_motion.assert_not_called()
+    # Kamera hatasi yine de kaydedilir
+    assert codes(app).count("MOTION_UNAVAILABLE") == 1
+
+
+def test_motion_pending_during_pin_window_fires_after_window_clears(tmp_path):
+    app = make_app(tmp_path)
+    router = Mock()
+    monitor = MotionMonitor(router)
+    monitor._motion_flag.set()  # thread hareketi PIN suresi icinde gordu
+    app.motion_monitor = monitor
+    app.security_manager.pin_deadline = 123.0
+    app.tick()
+    app.tick()
+    router.handle_event.assert_not_called()
+    # PIN penceresi kapandi (koruma hala acik): bekleyen hareket kaybolmaz
+    app.security_manager.pin_deadline = None
+    app.tick()
+    app.tick()
+    router.handle_event.assert_called_once_with("MOTION_DETECTED")
 
 
 def test_motion_error_logged_once_as_motion_unavailable_and_protection_continues(
@@ -122,9 +175,22 @@ def test_alarm_photo_uses_motion_latest_frame_when_available(tmp_path):
     assert kwargs.get("frame") is frame
 
 
-def test_alarm_photo_falls_back_to_normal_capture_without_frame(tmp_path):
+def test_alarm_photo_skips_second_camera_open_while_monitor_has_no_frame(tmp_path):
     app = make_app(tmp_path)
     app.motion_monitor.running = True
+    app.motion_monitor.latest_frame.return_value = None
+    app._record_alarm_start()
+    # Izleyici kamerayi tutuyor: kamerayi ikinci kez acmaya calisma
+    app.camera_capture.capture_async.assert_not_called()
+    app._drain_photo_results()
+    assert "PHOTO_FAILED" in codes(app)
+
+
+def test_alarm_photo_falls_back_to_normal_capture_when_monitor_not_running(
+    tmp_path,
+):
+    app = make_app(tmp_path)
+    app.motion_monitor.running = False
     app.motion_monitor.latest_frame.return_value = None
     app._record_alarm_start()
     args, kwargs = app.camera_capture.capture_async.call_args

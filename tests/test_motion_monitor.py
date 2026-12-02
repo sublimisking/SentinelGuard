@@ -125,6 +125,20 @@ def test_read_failures_mid_session_set_error_and_thread_survives():
         monitor.stop_session()
 
 
+def test_long_read_failure_clears_latest_frame():
+    ticks = itertools.count()
+    camera = FakeCamera(still_reads=1000, fail_after=2)
+    monitor, _, _ = make(camera=camera, clock=lambda: float(next(ticks)))
+    monitor.start_session()
+    try:
+        assert wait_until(lambda: monitor._error is not None)
+        # Alarm fotografi eski sahneyi gostermemeli
+        assert monitor.latest_frame() is None
+        assert monitor.running
+    finally:
+        monitor.stop_session()
+
+
 def test_stop_session_releases_camera_and_joins():
     monitor, _, camera = make(camera=FakeCamera(still_reads=1000))
     monitor.start_session()

@@ -218,13 +218,15 @@ class SentinelGuardApp:
             def on_done(path, error):
                 self._photo_results.put((path, error))
 
-            # Hareket izleme kamerayi tutuyorsa hazir kareyi kaydet.
-            frame = None
+            # Hareket izleme kamerayi tutuyorsa hazir kareyi kaydet; kare
+            # yoksa kamerayi ikinci kez acmaya calisma.
             motion = getattr(self, "motion_monitor", None)
             if motion is not None and motion.running:
                 frame = motion.latest_frame()
-            if frame is not None:
-                camera.capture_async(on_done, frame=frame)
+                if frame is None:
+                    on_done(None, "kamera görüntüsü hazır değil")
+                else:
+                    camera.capture_async(on_done, frame=frame)
             else:
                 camera.capture_async(on_done)
         except Exception as error:
@@ -460,26 +462,35 @@ class SentinelGuardApp:
             self.status_var.set(f"Koruma başlatılamadı: {error}")
             return
 
-        self._start_motion_monitor()
+        motion_started = self._start_motion_monitor()
         self.next_power_check = time.monotonic()
         self._log_event("ARMED", "system", "Koruma etkinleştirildi")
-        self.status_var.set("Koruma aktif.")
+        if motion_started:
+            self.status_var.set(
+                "Koruma aktif. Kaldırma alarmı açık: "
+                "kamera koruma boyunca açık kalır."
+            )
+        else:
+            self.status_var.set("Koruma aktif.")
         self.root.withdraw()
 
     def _start_motion_monitor(self):
+        """Kaldirma alarmini baslatir; basladiysa True dondurur."""
         # Kamera hatasi korumayi asla iptal etmez.
         self._motion_unavailable_logged = False
         motion = getattr(self, "motion_monitor", None)
         if motion is None:
-            return
+            return False
         try:
             path = self._settings_path()
             if not load_motion_enabled(path):
-                return
+                return False
             motion.start_session(load_motion_sensitivity(path))
         except Exception as error:
             print(f"Kaldırma alarmı başlatılamadı: {error}")
             self._report_motion_unavailable()
+            return False
+        return True
 
     def show_pin_window(self):
         if self.security_manager.is_armed and not self.pin_window.is_visible:
@@ -503,7 +514,11 @@ class SentinelGuardApp:
                 self.input_monitor.check_input()
                 motion = getattr(self, "motion_monitor", None)
                 if motion is not None:
-                    motion.check_motion()
+                    # PIN penceresi acikken hareket yok sayilir (sahibi geri
+                    # donup oturuyor olabilir). Bekleyen hareket kaybolmaz:
+                    # pencere kapaninca koruma hala aciksa iletilir.
+                    if self.security_manager.pin_deadline is None:
+                        motion.check_motion()
                     if motion.take_error() is not None:
                         self._report_motion_unavailable()
                 if self.security_manager.check_pin_timeout():

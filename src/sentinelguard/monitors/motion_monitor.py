@@ -145,6 +145,10 @@ class MotionMonitor:
                         fail_since = now
                     elif now - fail_since >= READ_FAIL_SECONDS and not error_reported:
                         error_reported = True
+                        with self._lock:
+                            if not stop.is_set():
+                                # Alarm fotografi eski sahneyi gostermesin
+                                self._latest = None
                         self._set_error(READ_ERROR_MESSAGE, stop)
                 stop.wait(self._frame_interval)
         finally:

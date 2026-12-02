@@ -13,13 +13,16 @@ W, H = 160, 120
 
 
 def _base() -> np.ndarray:
+    # Bloklu doku: bulaniklastirmadan sonra da sahne ayirt edilir
     rng = np.random.default_rng(0)
-    gray = rng.integers(50, 150, size=(H, W), dtype=np.uint8)
+    small = rng.integers(0, 256, size=(H // 10, W // 10), dtype=np.uint8)
+    gray = np.kron(small, np.ones((10, 10), dtype=np.uint8))
     return np.dstack([gray, gray, gray])
 
 
 def _changed() -> np.ndarray:
-    return np.clip(_base().astype(np.int16) + 100, 0, 255).astype(np.uint8)
+    # Kaldirma benzeri geometrik kayma (yalnizca parlaklik degisimi alarm degil)
+    return np.roll(_base(), 60, axis=0)
 
 
 class FakeCamera:

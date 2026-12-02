@@ -78,3 +78,35 @@ def test_sensor_cards_dim_when_lift_alarm_is_off(root):
     window.motion_switch.select()
     window._on_motion_switch()
     assert window._motion_card_labels["lift"][1].cget("text") == "Cihazın yerinden kalkması"
+
+
+def test_whatsnew_tab_exists_and_lists_all_items(root):
+    from sentinelguard.ui.main_window import WHATS_NEW
+
+    window, _ = make(root)
+    assert "whatsnew" in window.nav_buttons
+    window.show_page("whatsnew")
+    assert window.current_page == "whatsnew"
+    assert window.page_title.cget("text") == "Yenilikler"
+    assert len(WHATS_NEW) >= 5
+    assert any("Lens" in title for title, _ in WHATS_NEW)
+
+
+def test_settings_warns_that_lights_off_sounds_siren(root):
+    from sentinelguard.ui.main_window import MOTION_LIGHT_WARNING
+
+    assert "ışıkları tamamen kapanır" in MOTION_LIGHT_WARNING
+    assert "siren çalar" in MOTION_LIGHT_WARNING
+
+    def texts(widget):
+        found = []
+        try:
+            found.append(widget.cget("text"))
+        except Exception:
+            pass
+        for child in widget.winfo_children():
+            found.extend(texts(child))
+        return found
+
+    window, _ = make(root)
+    assert MOTION_LIGHT_WARNING in texts(window.pages["settings"])

@@ -25,6 +25,48 @@ from sentinelguard.ui.theme import (
     DANGER,
 )
 
+# v0.1.3 yenilikleri: (baslik, aciklama)
+WHATS_NEW = (
+    (
+        "Kaldırma alarmı",
+        "Koruma açıkken bilgisayar yerinden kaldırılırsa kamera bunu fark eder "
+        "ve siren PIN beklemeden çalar.",
+    ),
+    (
+        "Lens örtme alarmı",
+        "Kameranın önünü parmak, kâğıt ya da kapakla kapatmak da alarm verir. "
+        "Görüntü yarım saniyeden uzun süre kararırsa siren çalar.",
+    ),
+    (
+        "Hassasiyet ayarı",
+        "Ayarlar > Kaldırma Alarmı bölümünden alarmı açıp kapatabilir, "
+        "hassasiyeti Düşük, Orta ya da Yüksek seçebilirsiniz. Alarm "
+        "tetiklenmiyorsa hassasiyeti yükseltin.",
+    ),
+    (
+        "Yeni sensör kartları",
+        "Ana sayfadaki Güvenlik Sensörleri bölümünde Kaldırma ve Kamera "
+        "kartları görünür. Kaldırma alarmı kapalıyken kartlar soluk kalır.",
+    ),
+    (
+        "Alarm nedeni olay geçmişinde",
+        "Kaldırma ve lens örtme olayları, nedenini de gösterir; örneğin "
+        "\"değişim %72\" ya da kontrast ve parlaklık değerleri.",
+    ),
+    (
+        "Gizlilik",
+        "Kamera yalnızca koruma açıkken çalışır ve koruma kapanınca kapanır. "
+        "Görüntü kaydedilmez ve hiçbir yere gönderilmez; yalnızca alarm "
+        "anındaki fotoğraf bu bilgisayarda saklanır.",
+    ),
+)
+
+MOTION_LIGHT_WARNING = (
+    "Dikkat: Ortam ışıkları tamamen kapanır ya da kameranın önü örtülürse "
+    "görüntü kararır ve siren çalar. SentinelGuard kütüphane ve kafe gibi "
+    "iyi aydınlatılmış yerler için tasarlandı."
+)
+
 SIDEBAR = "#101B2D"
 EVENT_BG = "#101B2D"
 SUCCESS_HOVER = "#16A34A"
@@ -105,6 +147,7 @@ class MainWindow(ctk.CTkFrame):
             ("home", "Ana Sayfa"),
             ("events", "Olay Geçmişi"),
             ("photos", "Fotoğraflar"),
+            ("whatsnew", "Yenilikler"),
             ("settings", "Ayarlar"),
         ):
             button = ctk.CTkButton(
@@ -124,7 +167,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             sidebar,
-            text="v0.1.2",
+            text="v0.1.3",
             font=ctk.CTkFont(size=11),
             text_color=MUTED,
         ).pack(side="bottom", pady=22)
@@ -158,6 +201,7 @@ class MainWindow(ctk.CTkFrame):
         self._build_home_page()
         self._build_events_page()
         self._build_photos_page()
+        self._build_whatsnew_page()
         self._build_settings_page()
 
     def _build_home_page(self):
@@ -511,6 +555,28 @@ class MainWindow(ctk.CTkFrame):
             )
         self.refresh_photos()
 
+    def _build_whatsnew_page(self):
+        page = ctk.CTkScrollableFrame(
+            self.page_container, fg_color="transparent"
+        )
+        self.pages["whatsnew"] = page
+
+        for title, description in WHATS_NEW:
+            card = ctk.CTkFrame(
+                page, fg_color=CARD, corner_radius=12,
+                border_width=1, border_color=BORDER,
+            )
+            card.pack(fill="x", pady=(0, 10))
+            ctk.CTkLabel(
+                card, text=title,
+                font=ctk.CTkFont(size=16, weight="bold"), text_color=TEXT,
+            ).pack(anchor="w", padx=20, pady=(16, 4))
+            ctk.CTkLabel(
+                card, text=description,
+                font=ctk.CTkFont(size=12), text_color=MUTED,
+                wraplength=470, justify="left",
+            ).pack(anchor="w", padx=20, pady=(0, 16))
+
     def _build_settings_page(self):
         # Kartlar 600px pencereye sigmiyor; kaydirilabilir sayfa.
         page = ctk.CTkScrollableFrame(self.page_container, fg_color="transparent")
@@ -611,6 +677,11 @@ class MainWindow(ctk.CTkFrame):
                 "ve hiçbir yere gönderilmez."
             ),
             font=ctk.CTkFont(size=12), text_color=MUTED,
+            wraplength=430, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 10))
+        ctk.CTkLabel(
+            motion_card, text=MOTION_LIGHT_WARNING,
+            font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B",
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
@@ -765,6 +836,7 @@ class MainWindow(ctk.CTkFrame):
             "home": ("Ana Sayfa", "Bilgisayarınızın güvenlik kontrol merkezi"),
             "events": ("Olay Geçmişi", "Kaydedilen güvenlik ve alarm olayları"),
             "photos": ("Fotoğraflar", "Alarm anında çekilen kamera fotoğrafları"),
+            "whatsnew": ("Yenilikler", "SentinelGuard v0.1.3 ile gelenler"),
             "settings": ("Ayarlar", "SentinelGuard yapılandırması"),
         }
         title, subtitle = titles[page_name]

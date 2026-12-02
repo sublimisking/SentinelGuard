@@ -11,13 +11,24 @@ Bu not, token/oturum bittiğinde işe kaldığın yerden devam etmek içindir.
 - Plan: `docs/superpowers/plans/2026-12-01-lift-alarm.md`
 - Tasarım: `docs/superpowers/specs/2026-12-01-lift-alarm-design.md`
 
-## Bilinen sınırlar (kullanıcıya söylenmeli)
-- **Kamera örtülür/kapak kapanırsa alarm ÇALMAZ.** Işık düzeltmesi kararan görüntüyü
-  "ışık değişimi" sayıyor (lambayı kapatınca yanlış alarm olmasın diye). README ve ayar
-  kartına yazılmalı.
-- **Orta hassasiyet düşük kontrastlı odalarda gerçek kaldırmayı kaçırabilir.** Sentetik
-  testte en iyi durumda 0,77-0,80 çıkıyor (eşik 0,70); gri aralığı 80-180 olan sahnede Orta
-  kaçırıyor, Yüksek yakalıyor. Eşikleri gerçek kamerayla kalibre et ya da varsayılanı Yüksek yap.
+## Gerçek denemeden sonra yapılanlar (2026-12-02)
+Kullanıcı gerçek PC'de denedi: Düşük ayarda kaldırma alarm vermedi, Orta/Yüksek çalıştı ama
+alarm ~2 sn geç çalıyordu, parmakla lens kapatınca alarm yoktu. Yapılanlar:
+- Eşikler indirildi: Düşük %75, Orta %60, Yüksek %40 (tahmin; `tools/camera_probe.py` ile ayarlanmalı).
+- Algılama: 2 ardışık kare (önceden 3), 0,1 sn aralık, kamera sürekli okunuyor (eski kare birikmesin).
+- Yeni `CAMERA_OBSTRUCTED` alarmı: kare düz/karanlıksa (kontrast < 6 ya da parlaklık < 20)
+  0,5 sn sürerse doğrudan siren. Düz kare asla referans olmaz.
+- Olay geçmişine alarm nedeni yazılıyor ("değişim %72" / "kontrast 3, parlaklık 8").
+- Siren konsol çıktısına "baslatmadan beri X sn" eklendi (ses aygıtı geçişi dahil gecikme ölçümü).
+- **Ölçüm aracı:** `.venv\Scripts\python tools\camera_probe.py --seconds 60 --sensitivity medium`
+  (siren çalmaz; parlaklık, kontrast, değişim oranı, kaldırma/kapatma gecikmesi yazar).
+
+## Hâlâ açık
+- Siren gecikmesinin ses cihazı geçişi kısmı ölçülmedi (konsolda "baslatmadan beri" satırına bak).
+  Büyükse ses hazırlığı koruma açılırken yapılmalı.
+- Arm anında kamera zaten örtülüyse (referans hiç alınamaz) şimdilik uyarı yok, koruma sessizce işlevsiz.
+- Kapatma eşikleri (kontrast 6 / parlaklık 20) gerçek kamerayla doğrulanmadı.
+- Düşük kontrastlı odalarda Orta hassasiyet kaçırabilir; gerçek verilerle kalibre et.
 
 ## Birleştirmeden önce yapılacaklar
 1. Düzeltme dalgası bittiyse tek bir kapsamlı yeniden kontrol (düzeltme aralığı için).

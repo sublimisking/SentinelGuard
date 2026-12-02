@@ -220,3 +220,69 @@ def test_stale_thread_cannot_write_into_next_session():
     finally:
         gate.set()
         monitor.stop_session()
+
+
+# --- Kamera kapatildi (lens orutuldu) ve alarm nedeni bilgisi ---
+
+
+class CoveredCamera:
+    """Ilk karelerde normal sahne, sonra tamamen siyah kare (lens orutuldu)."""
+
+    def __init__(self, normal_reads=3):
+        self.normal_reads = normal_reads
+        self.reads = 0
+        self.released = threading.Event()
+
+    def read(self):
+        self.reads += 1
+        if self.reads <= self.normal_reads:
+            return True, _base()
+        return True, np.zeros((H, W, 3), dtype=np.uint8)
+
+    def release(self):
+        self.released.set()
+
+
+def test_covered_camera_sends_camera_obstructed_not_motion():
+    ticks = itertools.count()
+    camera = CoveredCamera()
+    monitor, router, _ = make(
+        camera=camera, clock=lambda: next(ticks) * 0.3
+    )
+    monitor.start_session("medium")
+    try:
+        assert wait_until(lambda: monitor._obstruct_flag.is_set())
+        router.handle_event.assert_not_called()
+        assert monitor.check_motion() is True
+        router.handle_event.assert_called_once_with("CAMERA_OBSTRUCTED")
+        assert monitor.last_trigger_info.startswith("kontrast")
+        assert monitor.check_motion() is False
+    finally:
+        monitor.stop_session()
+
+
+def test_motion_trigger_records_change_percentage():
+    monitor, _, _ = make()
+    monitor.start_session("high")
+    try:
+        assert wait_until(lambda: monitor._motion_flag.is_set())
+        assert monitor.last_trigger_info.startswith("değişim %")
+    finally:
+        monitor.stop_session()
+
+
+def test_new_session_clears_trigger_info_and_obstruction():
+    ticks = itertools.count()
+    monitor, _, _ = make(
+        camera=CoveredCamera(), clock=lambda: next(ticks) * 0.3
+    )
+    monitor.start_session("medium")
+    try:
+        assert wait_until(lambda: monitor._obstruct_flag.is_set())
+        monitor.stop_session()
+        monitor._open_camera = lambda: FakeCamera(still_reads=1000)
+        monitor.start_session("medium")
+        assert monitor.last_trigger_info is None
+        assert not monitor._obstruct_flag.is_set()
+    finally:
+        monitor.stop_session()

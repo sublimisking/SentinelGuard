@@ -29,6 +29,13 @@ SATURATION_HIGH = 253
 MIN_VALID_RATIO = 0.10
 MAX_GAIN = 8.0
 FIT_ITERATIONS = 8
+# Kamera kapatildi (lens orutuldu / kapak kapandi) algilama: kare neredeyse
+# duz (kontrast dusuk) ya da cok karanlik ise "kapali" sayilir. Degerler gri
+# seviyesi (0-255) birimindedir; gercek kamerayla tools/camera_probe.py ile
+# ayarlanir. Kutuphane gibi iyi aydinlatilmis yerler icin tasarlandi.
+OBSTRUCT_STD = 6.0
+OBSTRUCT_MEAN = 20.0
+OBSTRUCT_SECONDS = 0.5
 
 
 def _refine_light(cur, ref, valid, gain, offset, band):
@@ -89,7 +96,8 @@ class MotionDetector:
         sensitivity: str = "medium",
         settle_seconds: float = 10.0,
         pixel_diff: int = 25,
-        required_frames: int = 3,
+        required_frames: int = 2,
+        obstruct_seconds: float = OBSTRUCT_SECONDS,
     ) -> None:
         if sensitivity not in SENSITIVITY_THRESHOLDS:
             sensitivity = DEFAULT_SENSITIVITY
@@ -97,7 +105,10 @@ class MotionDetector:
         self._settle_seconds = settle_seconds
         self._pixel_diff = pixel_diff
         self._required_frames = required_frames
+        self._obstruct_seconds = obstruct_seconds
         self.last_ratio = 0.0
+        self.last_mean = 0.0
+        self.last_std = 0.0
         self.reset(0.0)
 
     def reset(self, now: float) -> None:
@@ -107,6 +118,9 @@ class MotionDetector:
         self._raw_shape: tuple | None = None
         self._consecutive = 0
         self._triggered = False
+        self._blank_since: float | None = None
+        # Kamera kapatildi algisi: kalici (reset'e kadar) ve ayri bir bayrak
+        self.obstructed = False
         self.last_ratio = 0.0
 
     @staticmethod
@@ -130,6 +144,23 @@ class MotionDetector:
         except cv2.error:
             # Bozuk kare: sessizce atla
             return False
+
+        self.last_mean = float(current.mean())
+        self.last_std = float(current.std())
+        if self.last_std < OBSTRUCT_STD or self.last_mean < OBSTRUCT_MEAN:
+            # Kare duz ya da cok karanlik: referans ASLA bu kareye gecmez.
+            self._consecutive = 0
+            self.last_ratio = 0.0
+            if self._reference is not None:
+                if self._blank_since is None:
+                    self._blank_since = now
+                elif (
+                    now - self._blank_since >= self._obstruct_seconds
+                    and not self.obstructed
+                ):
+                    self.obstructed = True
+            return False
+        self._blank_since = None
 
         if self._reference is None or self._raw_shape != frame.shape:
             # Ilk kare ya da boyut degisti: referans yeniden alinir

@@ -1,5 +1,6 @@
 from pathlib import Path
 import threading
+import time
 import sys
 import winsound
 
@@ -45,6 +46,7 @@ class AlarmManager:
 
     
     def _play_alarm(self, stop_event):
+        started_at = time.monotonic()
         sound_path = get_alarm_sound_path()
 
         volume = None
@@ -98,7 +100,10 @@ class AlarmManager:
                 | winsound.SND_NODEFAULT
             )
 
-            print("SentinelGuard: Siren caliyor!")
+            print(
+                "SentinelGuard: Siren caliyor! "
+                f"(baslatmadan beri {time.monotonic() - started_at:.2f} sn)"
+            )
 
             # 6. Alarm aktifken sesi kontrol et.
             while not stop_event.wait(0.2):

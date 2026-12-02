@@ -10,7 +10,7 @@ from sentinelguard.core.camera_capture import (
     save_setting,
 )
 
-SENSITIVITY_THRESHOLDS = {"low": 0.85, "medium": 0.70, "high": 0.50}
+SENSITIVITY_THRESHOLDS = {"low": 0.75, "medium": 0.60, "high": 0.40}
 DEFAULT_SENSITIVITY = "medium"
 
 

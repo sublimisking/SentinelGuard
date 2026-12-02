@@ -15,6 +15,9 @@ from sentinelguard.monitors.motion_detector import MotionDetector
 READ_FAIL_SECONDS = 3.0
 STOP_JOIN_SECONDS = 2.0
 READ_ERROR_MESSAGE = "Kamera görüntüsü alınamıyor."
+# Kamera surekli okunur (tampondaki eski kareler birikmesin); algilama yalnizca
+# frame_interval araliginda calisir. Bu, okumalar arasi en kisa bekleme.
+MIN_READ_GAP = 0.002
 
 
 def _default_open_camera():
@@ -30,7 +33,7 @@ class MotionMonitor:
         self,
         event_router,
         open_camera=None,
-        frame_interval: float = 0.2,
+        frame_interval: float = 0.1,
         clock=time.monotonic,
         settle_seconds: float = 10.0,
         join_timeout: float = STOP_JOIN_SECONDS,
@@ -46,7 +49,11 @@ class MotionMonitor:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._motion_flag = threading.Event()
+        self._obstruct_flag = threading.Event()
         self._event_sent = False
+        self._obstruct_sent = False
+        # Son alarmin nedeni (olay gecmisine yazilir), ornegin "degisim %72"
+        self.last_trigger_info: str | None = None
         self._latest = None
         self._error: str | None = None
 
@@ -61,7 +68,10 @@ class MotionMonitor:
         self.stop_session()
         with self._lock:
             self._motion_flag.clear()
+            self._obstruct_flag.clear()
             self._event_sent = False
+            self._obstruct_sent = False
+            self.last_trigger_info = None
             self._latest = None
             self._error = None
         self._stop_event = threading.Event()
@@ -81,12 +91,17 @@ class MotionMonitor:
         self._thread = None
 
     def check_motion(self) -> bool:
-        """Ana thread cagirir; alarm bir oturumda bir kez iletilir."""
-        if not self._motion_flag.is_set() or self._event_sent:
-            return False
-        self._event_sent = True
-        self.event_router.handle_event("MOTION_DETECTED")
-        return True
+        """Ana thread cagirir; her alarm turu bir oturumda bir kez iletilir."""
+        sent = False
+        if self._motion_flag.is_set() and not self._event_sent:
+            self._event_sent = True
+            self.event_router.handle_event("MOTION_DETECTED")
+            sent = True
+        if self._obstruct_flag.is_set() and not self._obstruct_sent:
+            self._obstruct_sent = True
+            self.event_router.handle_event("CAMERA_OBSTRUCTED")
+            sent = True
+        return sent
 
     def latest_frame(self):
         with self._lock:
@@ -106,6 +121,26 @@ class MotionMonitor:
             if not stop.is_set():
                 self._error = message
 
+    def _process_frame(self, detector, frame, now, stop) -> None:
+        try:
+            moved = detector.update(frame, now)
+            with self._lock:
+                if stop.is_set():
+                    return
+                if moved:
+                    self.last_trigger_info = (
+                        f"değişim %{detector.last_ratio * 100:.0f}"
+                    )
+                    self._motion_flag.set()
+                if detector.obstructed and not self._obstruct_flag.is_set():
+                    self.last_trigger_info = (
+                        f"kontrast {detector.last_std:.0f}, "
+                        f"parlaklık {detector.last_mean:.0f}"
+                    )
+                    self._obstruct_flag.set()
+        except Exception as error:
+            print(f"Hareket algılama hatası: {error}")
+
     def _run(self, sensitivity: str, stop: threading.Event) -> None:
         try:
             camera = self._open_camera()
@@ -121,6 +156,7 @@ class MotionMonitor:
             detector.reset(self._clock())
             fail_since = None
             error_reported = False
+            last_processed = None
             while not stop.is_set():
                 try:
                     ok, frame = camera.read()
@@ -133,13 +169,12 @@ class MotionMonitor:
                     with self._lock:
                         if not stop.is_set():
                             self._latest = frame.copy()
-                    try:
-                        if detector.update(frame, now):
-                            with self._lock:
-                                if not stop.is_set():
-                                    self._motion_flag.set()
-                    except Exception as error:
-                        print(f"Hareket algılama hatası: {error}")
+                    if (
+                        last_processed is None
+                        or now - last_processed >= self._frame_interval
+                    ):
+                        last_processed = now
+                        self._process_frame(detector, frame, now, stop)
                 else:
                     if fail_since is None:
                         fail_since = now
@@ -150,7 +185,7 @@ class MotionMonitor:
                                 # Alarm fotografi eski sahneyi gostermesin
                                 self._latest = None
                         self._set_error(READ_ERROR_MESSAGE, stop)
-                stop.wait(self._frame_interval)
+                stop.wait(MIN_READ_GAP if ok else self._frame_interval)
         finally:
             try:
                 camera.release()

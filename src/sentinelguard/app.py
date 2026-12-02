@@ -301,9 +301,17 @@ class SentinelGuardApp:
             "USB_DISCONNECTED": "USB cihazı çıkarıldı",
             "INPUT_DETECTED": "Klavye veya fare müdahalesi algılandı",
             "MOTION_DETECTED": "Cihaz hareketi algılandı",
+            "CAMERA_OBSTRUCTED": "Kamera kapatıldı (lens örtüldü)",
             "PERSON_DETECTED": "Kişi algılandı",
         }
-        self._log_event(event_type, "security", names.get(event_type, event_type))
+        message = names.get(event_type, event_type)
+        if event_type in ("MOTION_DETECTED", "CAMERA_OBSTRUCTED"):
+            info = getattr(
+                getattr(self, "motion_monitor", None), "last_trigger_info", None
+            )
+            if isinstance(info, str):
+                message = f"{message} ({info})"
+        self._log_event(event_type, "security", message)
         self._record_alarm_start()
 
     # --- Guncelleme ---

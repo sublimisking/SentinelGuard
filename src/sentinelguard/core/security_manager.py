@@ -15,6 +15,7 @@ class SecurityManager:
         "USB_DISCONNECTED",
         "INPUT_DETECTED",
         "MOTION_DETECTED",
+        "CAMERA_OBSTRUCTED",
         "PERSON_DETECTED",
     })
 

@@ -9,7 +9,7 @@ A Windows laptop security application for libraries, cafés, and shared workspac
 - PIN-protected alarm deactivation
 - Customizable alarm audio output
 - Alarm photo: one camera photo is taken when the alarm starts
-- Lift alarm: while protection is armed, the camera watches for the laptop being picked up and sounds the siren (sensitivity: Low / Medium / High)
+- Lift alarm: while protection is armed, the camera watches for the laptop being picked up and or its lens being covered, and sounds the siren (sensitivity: Low / Medium / High)
 - Local security event history (last 10 events) and a Photos tab
 - Automatic updates from GitHub with SHA256 verification
 
@@ -17,7 +17,7 @@ A Windows laptop security application for libraries, cafés, and shared workspac
 SentinelGuard works entirely on your computer. It has no accounts, no analytics, and no cloud service.
 
 - **Alarm photos** are taken only when an alarm starts, and only if the camera option is on (Settings > Alarm Photo; on by default). Apart from the lift alarm below, the camera is not used at any other time.
-- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, on by default), the camera is opened to detect large changes in the image, such as the laptop being lifted. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Only the alarm photo described above is stored locally.
+- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, on by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Only the alarm photo described above is stored locally.
 - Photos are saved locally in `%LOCALAPPDATA%\SentinelGuard\captures`. They are never uploaded or sent anywhere.
 - At most **5 photos** are kept. When a sixth is taken, the oldest is deleted automatically.
 - You can view and delete photos at any time in the **Photos** tab.

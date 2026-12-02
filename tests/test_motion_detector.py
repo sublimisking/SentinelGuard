@@ -40,7 +40,7 @@ def _light(frame: np.ndarray, gain: float = 1.0, offset: float = 0.0) -> np.ndar
 
 def _ready(sensitivity: str = "medium") -> tuple[MotionDetector, np.ndarray]:
     """Ayrilma suresi bitmis, referansi alinmis detector dondurur."""
-    det = MotionDetector(sensitivity=sensitivity)
+    det = MotionDetector(required_frames=3, sensitivity=sensitivity)
     det.reset(0.0)
     base = _textured()
     assert det.update(base, 10.0) is False
@@ -55,7 +55,7 @@ def test_static_scene_never_triggers():
 
 
 def test_frames_during_settle_period_are_ignored():
-    det = MotionDetector()
+    det = MotionDetector(required_frames=3)
     det.reset(100.0)
     other = _textured(1)
     base = _textured(0)
@@ -253,3 +253,69 @@ def test_module_imports_without_cv2():
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
+
+
+# --- Yeni varsayilanlar ve "kamera kapatildi" algilama ---
+
+
+def test_default_needs_two_consecutive_frames():
+    det = MotionDetector()
+    det.reset(0.0)
+    base = _textured()
+    assert det.update(base, 10.0) is False
+    moved = _moved(base)
+    assert det.update(moved, 10.1) is False
+    assert det.update(moved, 10.2) is True
+
+
+def _blank(value: int) -> np.ndarray:
+    return np.full((H, W, 3), value, dtype=np.uint8)
+
+
+def test_blank_frames_for_half_a_second_flag_obstruction():
+    for value in (0, 5, 128, 255):
+        det, _ = _ready()
+        det.update(_blank(value), 11.0)
+        assert det.obstructed is False
+        det.update(_blank(value), 11.6)
+        assert det.obstructed is True
+
+
+def test_blank_frame_shorter_than_half_a_second_does_not_flag():
+    det, base = _ready()
+    det.update(_blank(0), 11.0)
+    det.update(_blank(0), 11.3)
+    det.update(base, 11.4)
+    det.update(_blank(0), 11.5)
+    det.update(_blank(0), 11.9)
+    assert det.obstructed is False
+
+
+def test_dim_but_structured_scene_is_not_obstruction():
+    det, base = _ready()
+    dim = _light(base, gain=0.3)
+    det.update(dim, 11.0)
+    det.update(dim, 12.0)
+    assert det.obstructed is False
+
+
+def test_blank_frame_never_becomes_reference():
+    det = MotionDetector(required_frames=3)
+    det.reset(0.0)
+    det.update(_blank(0), 10.0)
+    det.update(_blank(0), 11.0)
+    assert det.obstructed is False  # referans yokken kapatma sayilmaz
+    base = _textured()
+    det.update(base, 12.0)  # ilk iyi kare referans olur
+    det.update(_blank(0), 12.1)
+    det.update(_blank(0), 12.7)
+    assert det.obstructed is True
+
+
+def test_reset_clears_obstruction():
+    det, _ = _ready()
+    det.update(_blank(0), 11.0)
+    det.update(_blank(0), 12.0)
+    assert det.obstructed is True
+    det.reset(20.0)
+    assert det.obstructed is False

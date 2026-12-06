@@ -89,6 +89,8 @@ class MainWindow(ctk.CTkFrame):
         on_set_motion_settings=None,
         on_check_update=None,
         on_install_update=None,
+        on_get_arm_summary=None,
+        on_set_arm_summary=None,
     ):
         super().__init__(parent, fg_color=BACKGROUND, corner_radius=0)
 
@@ -99,6 +101,8 @@ class MainWindow(ctk.CTkFrame):
         self.on_get_events = on_get_events or (lambda: [])
         self.on_list_photos = on_list_photos or (lambda: [])
         self.on_delete_photo = on_delete_photo
+        self.on_get_arm_summary = on_get_arm_summary
+        self.on_set_arm_summary = on_set_arm_summary
         self.on_get_camera_enabled = on_get_camera_enabled
         self.on_set_camera_enabled = on_set_camera_enabled
         self.on_get_motion_settings = on_get_motion_settings
@@ -661,6 +665,15 @@ class MainWindow(ctk.CTkFrame):
         except Exception:
             self.camera_switch.select()
 
+        self.summary_switch = ctk.CTkSwitch(
+            camera_card, text="Koruma açılırken sensör özetini göster",
+            text_color=TEXT, command=self._on_summary_switch,
+            state="normal" if self.on_set_arm_summary else "disabled",
+        )
+        self.summary_switch.pack(anchor="w", padx=24, pady=(0, 24))
+        if self.on_get_arm_summary is None or self.on_get_arm_summary():
+            self.summary_switch.select()
+
         motion_card = ctk.CTkFrame(
             page, fg_color=CARD, corner_radius=16,
             border_width=1, border_color=BORDER,
@@ -744,6 +757,16 @@ class MainWindow(ctk.CTkFrame):
             state="disabled",
         )
         self.install_update_button.pack(side="left")
+
+    def _on_summary_switch(self):
+        try:
+            self.on_set_arm_summary(bool(self.summary_switch.get()))
+        except Exception as error:
+            print(f"Özet ayarı kaydedilemedi: {error}")
+            if self.on_get_arm_summary():
+                self.summary_switch.select()
+            else:
+                self.summary_switch.deselect()
 
     def _on_camera_switch(self):
         if self.on_set_camera_enabled is None:

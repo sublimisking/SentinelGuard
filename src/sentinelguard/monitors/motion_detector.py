@@ -123,6 +123,10 @@ class MotionDetector:
         self.obstructed = False
         self.last_ratio = 0.0
 
+    @property
+    def is_ready(self):
+        return self._reference is not None
+
     @staticmethod
     def _process(frame):
         import cv2

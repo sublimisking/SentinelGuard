@@ -91,6 +91,7 @@ def test_disarm_event_is_recorded(tmp_path):
     app.status_var = Mock()
     app.arm_button = Mock()
     app.root = Mock()
+    app.sensor_health = {}
     app.monitor_fault = True
 
     app.on_disarmed()

@@ -173,6 +173,8 @@ def test_app_locks_on_arm_and_unlocks_on_disarm(tmp_path):
     for name in ("power_monitor", "usb_monitor", "input_monitor"):
         setattr(app, name, Mock())
 
+    app.audio_manager = Mock(settings_path=tmp_path / "settings.json")
+    app.motion_monitor = Mock(is_ready=False)
     app.activate_protection()
     app.pin_manager.lock_record.assert_called_once_with()
 

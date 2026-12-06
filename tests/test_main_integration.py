@@ -71,7 +71,7 @@ def test_first_run_creates_pin(tmp_path, monkeypatch):
     fake_root.wait_window.assert_called_once()
 
 
-def test_activate_protection_starts_all_monitors():
+def test_activate_protection_starts_all_monitors(tmp_path):
 
     # Gercek Tk penceresi olusturmadan test et.
     app = SentinelGuardApp.__new__(SentinelGuardApp)
@@ -88,6 +88,8 @@ def test_activate_protection_starts_all_monitors():
     app.arm_button = Mock()
     app.root = Mock()
 
+    app.audio_manager = Mock(settings_path=tmp_path / "settings.json")
+    app.motion_monitor = Mock(is_ready=False)
     app.activate_protection()
 
     assert app.arming_after_id is None
@@ -118,6 +120,8 @@ def test_tick_checks_all_security_systems():
     app.power_monitor = Mock()
     app.input_monitor = Mock()
 
+    app.sensor_health = dict.fromkeys(("usb", "power", "input"), "active")
+    app._all_failed_logged = False
     app.tick()
 
     app.usb_monitor.process_events.assert_called_once()

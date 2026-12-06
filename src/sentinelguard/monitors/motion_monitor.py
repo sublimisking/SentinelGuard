@@ -18,6 +18,8 @@ READ_ERROR_MESSAGE = "Kamera görüntüsü alınamıyor."
 # Kamera surekli okunur (tampondaki eski kareler birikmesin); algilama yalnizca
 # frame_interval araliginda calisir. Bu, okumalar arasi en kisa bekleme.
 MIN_READ_GAP = 0.002
+# Tek bozuk kare sensoru kapatmaz; bu kadar ardisik hata kapatir.
+MAX_CONSECUTIVE_FRAME_ERRORS = 5
 
 
 def _default_open_camera():
@@ -54,8 +56,17 @@ class MotionMonitor:
         self._obstruct_sent = False
         # Son alarmin nedeni (olay gecmisine yazilir), ornegin "degisim %72"
         self.last_trigger_info: str | None = None
+        self._ready = False
+        self._frame_errors = 0
+        self._reset_requested = threading.Event()
+        self._generation = 0
         self._latest = None
         self._error: str | None = None
+
+    @property
+    def is_ready(self) -> bool:
+        with self._lock:
+            return self._ready and not self._stop_event.is_set()
 
     @property
     def running(self) -> bool:
@@ -67,6 +78,10 @@ class MotionMonitor:
     def start_session(self, sensitivity: str = "medium") -> None:
         self.stop_session()
         with self._lock:
+            self._ready = False
+            self._generation += 1
+            self._reset_requested.clear()
+            self._frame_errors = 0
             self._motion_flag.clear()
             self._obstruct_flag.clear()
             self._event_sent = False
@@ -82,6 +97,16 @@ class MotionMonitor:
             name="SentinelGuardMotion",
         )
         self._thread.start()
+
+    def reset_baseline(self) -> None:
+        """Kamerayi yeniden baslatmadan referansi ve bekleyen bayraklari sifirlar."""
+        with self._lock:
+            self._ready = False
+            self._generation += 1
+            self._motion_flag.clear()
+            self._obstruct_flag.clear()
+            self.last_trigger_info = None
+        self._reset_requested.set()
 
     def stop_session(self) -> None:
         thread = self._thread
@@ -123,10 +148,13 @@ class MotionMonitor:
 
     def _process_frame(self, detector, frame, now, stop) -> None:
         try:
+            generation = self._generation
             moved = detector.update(frame, now)
             with self._lock:
-                if stop.is_set():
+                if stop.is_set() or generation != self._generation:
                     return
+                self._frame_errors = 0
+                self._ready = detector.is_ready
                 if moved:
                     self.last_trigger_info = (
                         f"değişim %{detector.last_ratio * 100:.0f}"
@@ -140,6 +168,13 @@ class MotionMonitor:
                     self._obstruct_flag.set()
         except Exception as error:
             print(f"Hareket algılama hatası: {error}")
+            with self._lock:
+                # Eski oturumun thread'i yeni oturumun sayacini kirletmesin
+                if stop.is_set():
+                    return
+                self._frame_errors += 1
+                if self._frame_errors >= MAX_CONSECUTIVE_FRAME_ERRORS:
+                    self._error = str(error)
 
     def _run(self, sensitivity: str, stop: threading.Event) -> None:
         try:
@@ -163,6 +198,10 @@ class MotionMonitor:
                 except Exception:
                     ok, frame = False, None
                 now = self._clock()
+                if self._reset_requested.is_set():
+                    self._reset_requested.clear()
+                    detector.reset(now)
+                    last_processed = None
                 if ok and frame is not None:
                     fail_since = None
                     error_reported = False
@@ -186,6 +225,8 @@ class MotionMonitor:
                                 self._latest = None
                         self._set_error(READ_ERROR_MESSAGE, stop)
                 stop.wait(MIN_READ_GAP if ok else self._frame_interval)
+        except Exception as error:
+            self._set_error(str(error), stop)
         finally:
             try:
                 camera.release()

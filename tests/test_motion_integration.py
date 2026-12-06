@@ -22,6 +22,8 @@ def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
     app.audio_manager = SimpleNamespace(settings_path=tmp_path / "settings.json")
     app._alarm_logged = False
     app._photo_results = queue.Queue()
+    app.sensor_health = dict.fromkeys(("usb", "power", "input", "motion"), "active")
+    app._all_failed_logged = False
     app.closed = False
     app.monitor_fault = False
     app.next_power_check = 0.0
@@ -38,12 +40,14 @@ def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
     app.usb_monitor = Mock()
     app.input_monitor = Mock()
     app.motion_monitor = Mock()
+    app.motion_monitor.is_ready = False
     app.motion_monitor.take_error.return_value = None
     app.camera_capture = Mock()
     app.root = Mock()
     app.status_var = Mock()
     app.arm_button = Mock()
     app.show_pin_window = Mock()
+    app.set_arm_summary(False)
     save_camera_enabled(True, app.audio_manager.settings_path)
     save_motion_enabled(motion_enabled, app.audio_manager.settings_path)
     save_motion_sensitivity(sensitivity, app.audio_manager.settings_path)
@@ -68,28 +72,26 @@ def test_motion_not_started_when_setting_disabled(tmp_path):
     assert "ARMED" in codes(app)
 
 
-MOTION_ARMED_STATUS = (
-    "Koruma aktif. Kaldırma alarmı açık: kamera koruma boyunca açık kalır."
-)
+SUMMARY_PREFIX = "Koruma aktif. Güç ✓ · USB ✓ · Giriş ✓ · Kamera "
 
 
 def test_armed_status_mentions_camera_when_motion_enabled(tmp_path):
     app = make_app(tmp_path, True)
     app.activate_protection()
-    app.status_var.set.assert_called_with(MOTION_ARMED_STATUS)
+    app.status_var.set.assert_called_with(SUMMARY_PREFIX + "⏳ (hazırlanıyor)")
 
 
-def test_armed_status_plain_when_motion_disabled(tmp_path):
+def test_armed_status_reports_disabled_motion(tmp_path):
     app = make_app(tmp_path, False)
     app.activate_protection()
-    app.status_var.set.assert_called_with("Koruma aktif.")
+    app.status_var.set.assert_called_with(SUMMARY_PREFIX + "✗ (ayarlardan kapalı)")
 
 
-def test_armed_status_plain_when_motion_start_fails(tmp_path):
+def test_armed_status_reports_motion_start_failure(tmp_path):
     app = make_app(tmp_path, True)
     app.motion_monitor.start_session.side_effect = RuntimeError("kamera yok")
     app.activate_protection()
-    app.status_var.set.assert_called_with("Koruma aktif.")
+    app.status_var.set.assert_called_with(SUMMARY_PREFIX + "✗ (hata)")
 
 
 def test_stop_monitors_stops_motion_monitor(tmp_path):

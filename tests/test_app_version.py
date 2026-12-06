@@ -26,6 +26,7 @@ def test_app_version_matches_pyproject():
     match = re.search(rf'^{name}\s*=\s*"([^"]+)"', source, re.MULTILINE)
     assert match and match.group(1) == APP_VERSION
 
+
 def test_same_release_tag_is_not_an_update():
     assert not Version.parse(f"v{APP_VERSION}") > get_current_version()
 

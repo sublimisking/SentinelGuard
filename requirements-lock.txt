@@ -1,4 +1,5 @@
 # Generated with: .venv\Scripts\python -m pip freeze --exclude-editable > requirements-lock.txt
+# build+dev ortami dahil (pytest, ruff, pyinstaller); runtime bagimliliklari icin pyproject.toml
 altgraph==0.17.5
 colorama==0.4.6
 comtypes==1.4.17

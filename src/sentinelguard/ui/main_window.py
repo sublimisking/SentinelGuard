@@ -12,6 +12,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from sentinelguard.core.camera_capture import make_png_base64
+from sentinelguard.updates.version_manager import APP_VERSION
 
 from sentinelguard.ui.theme import (
     BACKGROUND,
@@ -25,7 +26,7 @@ from sentinelguard.ui.theme import (
     DANGER,
 )
 
-# v0.1.4 yenilikleri: (baslik, aciklama)
+# Guncel surumun yenilikleri: (baslik, aciklama)
 WHATS_NEW = (
     (
         "Siren her koşulda çalar",
@@ -159,7 +160,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             sidebar,
-            text="v0.1.4",
+            text=f"v{APP_VERSION}",
             font=ctk.CTkFont(size=11),
             text_color=MUTED,
         ).pack(side="bottom", pady=22)
@@ -847,7 +848,7 @@ class MainWindow(ctk.CTkFrame):
             "home": ("Ana Sayfa", "Bilgisayarınızın güvenlik kontrol merkezi"),
             "events": ("Olay Geçmişi", "Kaydedilen güvenlik ve alarm olayları"),
             "photos": ("Fotoğraflar", "Alarm anında çekilen kamera fotoğrafları"),
-            "whatsnew": ("Yenilikler", "SentinelGuard v0.1.4 ile gelenler"),
+            "whatsnew": ("Yenilikler", f"SentinelGuard v{APP_VERSION} ile gelenler"),
             "settings": ("Ayarlar", "SentinelGuard yapılandırması"),
         }
         title, subtitle = titles[page_name]

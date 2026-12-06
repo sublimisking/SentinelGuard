@@ -1,11 +1,16 @@
+from itertools import cycle
+import logging
 from pathlib import Path
-import threading
-import time
+import queue
 import sys
+import threading
 import winsound
 
 import comtypes
 from pycaw.pycaw import AudioUtilities
+
+
+logger = logging.getLogger(__name__)
 
 
 def get_alarm_sound_path():
@@ -18,16 +23,35 @@ def get_alarm_sound_path():
 
 
 class AlarmManager:
+    STOP_TIMEOUT = 3.0
+
     def __init__(self, audio_manager):
         self.audio_manager = audio_manager
         self.alarm_active = False
         self.stop_event = threading.Event()
         self.alarm_thread = None
         self._lock = threading.Lock()
+        self._issues = queue.Queue()
+
+    def _record_issue(self, code, message):
+        self._issues.put((code, message))
+        logger.warning("%s: %s", code, message)
+
+    def drain_issues(self):
+        issues = []
+        while True:
+            try:
+                issues.append(self._issues.get_nowait())
+            except queue.Empty:
+                return issues
 
     def start_alarm(self):
         with self._lock:
-            if self.alarm_thread and self.alarm_thread.is_alive():
+            if (
+                self.alarm_thread
+                and self.alarm_thread.is_alive()
+                and not self.stop_event.is_set()
+            ):
                 return
 
             self.stop_event = threading.Event()
@@ -39,143 +63,180 @@ class AlarmManager:
                 daemon=False,
                 name="SentinelGuardAlarm"
             )
-
             self.alarm_thread.start()
 
-        print("SentinelGuard: Alarm baslatildi!")
+        logger.info("Alarm başlatıldı")
 
-    
+    def _restore(self, action, message, *args):
+        try:
+            action(*args)
+        except Exception:
+            self._record_issue("ALARM_RESTORE_FAILED", message)
+
     def _play_alarm(self, stop_event):
-        started_at = time.monotonic()
-        sound_path = get_alarm_sound_path()
-
         volume = None
         old_volume = None
         old_mute = None
+        monitor_volume = False
         com_initialized = False
 
         try:
-            # Windows ses sistemini bu thread icin baslat.
-            comtypes.CoInitialize()
-            com_initialized = True
+            try:
+                comtypes.CoInitialize()
+                com_initialized = True
+            except Exception:
+                self._record_issue("ALARM_DEGRADED", "Ses sistemi başlatılamadı")
 
-            if not sound_path.is_file():
-                raise FileNotFoundError(
-                    f"Alarm dosyasi bulunamadi: {sound_path}"
-                )
+            if com_initialized and not stop_event.is_set():
+                try:
+                    self.audio_manager.switch_to_selected_speaker()
+                except Exception:
+                    self._record_issue(
+                        "ALARM_DEGRADED", "Seçilen hoparlöre geçilemedi"
+                    )
+                else:
+                    # Windows'un yeni varsayılan ses çıkışına geçmesini bekle.
+                    if stop_event.wait(0.2):
+                        return
 
-            # 1. Eski ses cikisini kaydet ve
-            # kullanicinin sectigi hoparlore gec.
-            self.audio_manager.switch_to_selected_speaker()
+                if stop_event.is_set():
+                    return
 
-            print("Alarm hoparlorune gecildi.")
-
-            # Ses aygitinin degismesine kisa bir sure tanı.
-            if stop_event.wait(0.2):
-                return
-
-            # 2. Yeni varsayilan hoparloru al.
-            speakers = AudioUtilities.GetSpeakers()
-            volume = speakers.EndpointVolume
-
-            # 3. Hoparlorun onceki ses ayarlarini kaydet.
-            old_volume = volume.GetMasterVolumeLevelScalar()
-            old_mute = volume.GetMute()
-
-            print(f"Eski hoparlor sesi: %{old_volume * 100:.0f}")
-
-            # 4. Sesi yukselt ve sessiz modu kapat.
-            volume.SetMute(0, None)
-            volume.SetMasterVolumeLevelScalar(1.0, None)
+                try:
+                    volume = AudioUtilities.GetSpeakers().EndpointVolume
+                    # Onceki is parcacigi terk edildiyse bu ayarlar hala sirene
+                    # ait olabilir. Cikis degisebildigi icin cihazlar arasinda
+                    # eski ses seviyesi ve sessiz mod degerlerini tasima.
+                    old_volume = volume.GetMasterVolumeLevelScalar()
+                    old_mute = volume.GetMute()
+                    volume.SetMute(0, None)
+                    volume.SetMasterVolumeLevelScalar(1.0, None)
+                    monitor_volume = True
+                except Exception:
+                    self._record_issue("ALARM_DEGRADED", "Siren sesi ayarlanamadı")
 
             if stop_event.is_set():
                 return
 
-            # 5. Sireni baslat.
-            winsound.PlaySound(
-                str(sound_path),
-                winsound.SND_FILENAME
-                | winsound.SND_ASYNC
-                | winsound.SND_LOOP
-                | winsound.SND_NODEFAULT
-            )
-
-            print(
-                "SentinelGuard: Siren caliyor! "
-                f"(baslatmadan beri {time.monotonic() - started_at:.2f} sn)"
-            )
-
-            # 6. Alarm aktifken sesi kontrol et.
-            while not stop_event.wait(0.2):
-
-                current_volume = (
-                    volume.GetMasterVolumeLevelScalar()
+            wav_playing = False
+            try:
+                sound_path = get_alarm_sound_path()
+                if not sound_path.is_file():
+                    raise FileNotFoundError
+                if stop_event.is_set():
+                    return
+                winsound.PlaySound(
+                    str(sound_path),
+                    winsound.SND_FILENAME
+                    | winsound.SND_ASYNC
+                    | winsound.SND_LOOP
+                    | winsound.SND_NODEFAULT
                 )
+                wav_playing = True
+            except FileNotFoundError:
+                self._record_issue("ALARM_DEGRADED", "Siren dosyası bulunamadı")
+            except Exception:
+                self._record_issue("ALARM_DEGRADED", "Siren dosyası çalınamadı")
 
-                current_mute = volume.GetMute()
+            frequencies = cycle((2500, 1800))
+            use_message_beep = False
+            beep_played = False
+            while not stop_event.is_set():
+                if wav_playing:
+                    if stop_event.wait(0.2):
+                        break
+                elif not use_message_beep:
+                    try:
+                        winsound.Beep(next(frequencies), 300)
+                        beep_played = True
+                    except Exception:
+                        self._record_issue("ALARM_DEGRADED", "Yedek bip çalınamadı")
+                        use_message_beep = True
+                        continue
+                    if stop_event.wait(0.05):
+                        break
+                else:
+                    try:
+                        winsound.MessageBeep()
+                        beep_played = True
+                    except Exception:
+                        code = "ALARM_DEGRADED" if beep_played else "ALARM_FAILED"
+                        self._record_issue(code, "Sistem uyarı sesi çalınamadı")
+                        break
+                    if stop_event.wait(0.3):
+                        break
 
-                if current_mute:
-                    volume.SetMute(0, None)
-
-                if current_volume < 0.99:
-                    volume.SetMasterVolumeLevelScalar(
-                        1.0, None
-                    )
-
-        except Exception as error:
-            print(f"Alarm sistemi hatasi: {error}")
+                if monitor_volume and not stop_event.is_set():
+                    try:
+                        if volume.GetMute():
+                            volume.SetMute(0, None)
+                        if volume.GetMasterVolumeLevelScalar() < 0.99:
+                            volume.SetMasterVolumeLevelScalar(1.0, None)
+                    except Exception:
+                        self._record_issue(
+                            "ALARM_DEGRADED", "Siren sesi izlenemedi"
+                        )
+                        monitor_volume = False
 
         finally:
-            # 7. Sireni durdur.
-            try:
-                winsound.PlaySound(None, 0)
-            except RuntimeError as error:
-                print(f"Siren durdurulamadi: {error}")
-
-            # 8. Hoparlorun eski ses seviyesini geri yukle.
-            if volume is not None:
-                try:
-                    if old_volume is not None:
-                        volume.SetMasterVolumeLevelScalar(
-                            old_volume, None
-                        )
-
-                    if old_mute is not None:
-                        volume.SetMute(old_mute, None)
-
-                    print("Eski ses seviyesi geri yuklendi.")
-
-                except Exception as error:
-                    print(f"Ses geri yuklenemedi: {error}")
-
-            # 9. Eski ses cikisina geri don.
-            try:
-                self.audio_manager.restore_previous_output()
-            except Exception as error:
-                print(f"Ses cikisi geri yuklenemedi: {error}")
-
-            volume = None
-
-            if com_initialized:
-                comtypes.CoUninitialize()
-
-            # 10. Alarm durumunu sifirla.
             with self._lock:
-                if self.stop_event is stop_event:
+                restore_audio = self.stop_event is stop_event
+
+            if restore_audio:
+                # Son durma kontrolunden sonra gec baslayan donguyu de durdur.
+                self._restore(
+                    winsound.PlaySound, "Siren durdurulamadı", None, 0
+                )
+                if old_volume is not None:
+                    self._restore(
+                        volume.SetMasterVolumeLevelScalar,
+                        "Ses seviyesi geri yüklenemedi",
+                        old_volume,
+                        None,
+                    )
+                if old_mute is not None:
+                    self._restore(
+                        volume.SetMute,
+                        "Sessiz mod geri yüklenemedi",
+                        old_mute,
+                        None,
+                    )
+                if com_initialized:
+                    self._restore(
+                        self.audio_manager.restore_previous_output,
+                        "Ses çıkışı geri yüklenemedi",
+                    )
+            else:
+                # winsound tek kanal kullanir. Kanali durdurmak yeni sireni keser.
+                self._record_issue(
+                    "ALARM_RESTORE_FAILED", "Ses ayarları geri yüklenemedi"
+                )
+
+            with self._lock:
+                if self.stop_event is stop_event and self.alarm_thread is not None:
                     self.alarm_active = False
 
-            print("SentinelGuard: Alarm islemi tamamlandi.")
+            if com_initialized:
+                volume = None
+                self._restore(comtypes.CoUninitialize, "Ses sistemi kapatılamadı")
+
+            logger.info("Alarm işlemi tamamlandı")
 
     def stop_alarm(self):
         with self._lock:
             thread = self.alarm_thread
-
             if thread is None:
                 return
-
             self.stop_event.set()
 
         if thread is not threading.current_thread():
-            thread.join()
+            thread.join(timeout=self.STOP_TIMEOUT)
+            with self._lock:
+                if thread is self.alarm_thread and thread.is_alive():
+                    self.alarm_thread = None
+                    self.alarm_active = False
+                    self._record_issue("ALARM_DEGRADED", "Siren zamanında durmadı")
+                    self._restore(winsound.PlaySound, "Siren durdurulamadı", None, 0)
+                    return
 
-        print("SentinelGuard: Alarm durduruldu!")
+        logger.info("Alarm durdurma isteği işlendi")

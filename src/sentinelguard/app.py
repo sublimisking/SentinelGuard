@@ -508,42 +508,56 @@ class SentinelGuardApp:
         if self.closed:
             return
 
-        self._drain_photo_results()
-
         try:
-            if self.security_manager.is_armed:
-                self.usb_monitor.process_events()
+            try:
+                self._drain_photo_results()
+            except Exception as error:
+                print(f"Fotoğraf sonuçları işlenemedi: {error}")
 
-                now = time.monotonic()
-                if now >= self.next_power_check:
-                    self.power_monitor.check_power()
-                    self.next_power_check = time.monotonic() + 0.5
+            try:
+                drain_alarm_issues = getattr(
+                    getattr(self, "alarm_manager", None), "drain_issues", None
+                )
+                if drain_alarm_issues is not None:
+                    for code, message in drain_alarm_issues():
+                        self._log_event(code, "alarm", message)
+            except Exception as error:
+                print(f"Alarm kayıtları işlenemedi: {error}")
 
-                self.input_monitor.check_input()
-                motion = getattr(self, "motion_monitor", None)
-                if motion is not None:
-                    # PIN penceresi acikken hareket yok sayilir (sahibi geri
-                    # donup oturuyor olabilir). Bekleyen hareket kaybolmaz:
-                    # pencere kapaninca koruma hala aciksa iletilir.
-                    if self.security_manager.pin_deadline is None:
-                        motion.check_motion()
-                    if motion.take_error() is not None:
-                        self._report_motion_unavailable()
-                if self.security_manager.check_pin_timeout():
-                    self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
-                    self._record_alarm_start()
-        except Exception as error:
-            if not self.monitor_fault:
-                self.monitor_fault = True
-                print(f"SentinelGuard izleme hatası: {error}")
-                self._log_event("MONITOR_ERROR", "system", "Sensör izleme hatası")
-                try:
-                    self.alarm_manager.start_alarm()
-                    self._record_alarm_start()
-                except Exception as alarm_error:
-                    self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
-                    print(f"Alarm başlatma hatası: {alarm_error}")
-                self.show_pin_window()
+            try:
+                if self.security_manager.is_armed:
+                    self.usb_monitor.process_events()
+    
+                    now = time.monotonic()
+                    if now >= self.next_power_check:
+                        self.power_monitor.check_power()
+                        self.next_power_check = time.monotonic() + 0.5
+    
+                    self.input_monitor.check_input()
+                    motion = getattr(self, "motion_monitor", None)
+                    if motion is not None:
+                        # PIN penceresi acikken hareket yok sayilir (sahibi geri
+                        # donup oturuyor olabilir). Bekleyen hareket kaybolmaz:
+                        # pencere kapaninca koruma hala aciksa iletilir.
+                        if self.security_manager.pin_deadline is None:
+                            motion.check_motion()
+                        if motion.take_error() is not None:
+                            self._report_motion_unavailable()
+                    if self.security_manager.check_pin_timeout():
+                        self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
+                        self._record_alarm_start()
+            except Exception as error:
+                if not self.monitor_fault:
+                    self.monitor_fault = True
+                    print(f"SentinelGuard izleme hatası: {error}")
+                    self._log_event("MONITOR_ERROR", "system", "Sensör izleme hatası")
+                    try:
+                        self.alarm_manager.start_alarm()
+                        self._record_alarm_start()
+                    except Exception as alarm_error:
+                        self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
+                        print(f"Alarm başlatma hatası: {alarm_error}")
+                    self.show_pin_window()
         finally:
             if not self.closed:
                 self.root.after(50, self.tick)

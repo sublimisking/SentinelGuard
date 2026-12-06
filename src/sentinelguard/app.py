@@ -35,6 +35,14 @@ from sentinelguard.ui.audio_settings_window import AudioSettingsWindow
 from sentinelguard.ui.main_window import MainWindow
 from sentinelguard.ui.pin_window import PinWindow
 from sentinelguard.ui.pin_change_window import PinChangeWindow
+from sentinelguard.ui.main_window import WHATS_NEW
+from sentinelguard.ui.whats_new_window import WhatsNewWindow
+from sentinelguard.core.whats_new_state import (
+    load_last_seen_version,
+    save_last_seen_version,
+    should_show_whats_new,
+)
+from sentinelguard.updates.version_manager import APP_VERSION
 
 
 # Olay geçmişi sayfasında gösterilen olay sayısı.
@@ -86,6 +94,7 @@ class SentinelGuardApp:
         self.next_power_check = 0.0
         self.monitor_fault = False
         self.sensor_health = {}
+        self.whats_new_window = None
         self.summary_window = None
         self.summary_deadline = None
         self.closed = False
@@ -157,6 +166,8 @@ class SentinelGuardApp:
 
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(50, self.tick)
+        # PIN kurulumu main.py'de zaten bitti; ana pencere kurulduktan sonra goster.
+        root.after(600, self._maybe_show_whats_new)
 
         if update_controller is not None:
             update_controller.bind(
@@ -187,6 +198,26 @@ class SentinelGuardApp:
         if store is None:
             raise RuntimeError("Olay geçmişi kullanılamıyor.")
         return store.recent(limit=RECENT_EVENT_LIMIT)
+
+    def _maybe_show_whats_new(self):
+        """Surum degistiyse Yenilikler penceresini bir kez ac; korumada asla."""
+        try:
+            if self.closed or self.security_manager.is_armed:
+                return
+            if self.arming_after_id is not None:
+                return
+            settings_path = self._settings_path()
+            if not should_show_whats_new(
+                load_last_seen_version(settings_path), APP_VERSION
+            ):
+                return
+            self.whats_new_window = WhatsNewWindow(
+                self.root, APP_VERSION, WHATS_NEW
+            )
+            # Yalnizca pencere basariyla olustuysa kaydet.
+            save_last_seen_version(APP_VERSION, settings_path)
+        except Exception as error:
+            print(f"Yenilikler penceresi açılamadı: {error}")
 
     # --- Alarm fotografi ---
 
@@ -471,6 +502,14 @@ class SentinelGuardApp:
         except Exception as error:
             self.status_var.set(f"Kurulum kontrolü başarısız: {error}")
             return
+
+        # Yenilikler penceresi aciksa koruma baslarken kapat.
+        try:
+            if self.whats_new_window is not None:
+                self.whats_new_window.close()
+        except Exception:
+            pass
+        self.whats_new_window = None
 
         self.arm_button.configure(state="disabled")
         self.status_var.set("3 saniye sonra koruma başlayacak.")

@@ -136,10 +136,10 @@ class MainWindow(ctk.CTkFrame):
         ).pack(pady=(0, 36))
 
         for key, name in (
+            ("whatsnew", "Yenilikler"),
             ("home", "Ana Sayfa"),
             ("events", "Olay Geçmişi"),
             ("photos", "Fotoğraflar"),
-            ("whatsnew", "Yenilikler"),
             ("settings", "Ayarlar"),
         ):
             button = ctk.CTkButton(

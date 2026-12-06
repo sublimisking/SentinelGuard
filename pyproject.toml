@@ -4,14 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentinelguard"
-version = "0.1.4"
 description = "A Windows laptop anti-theft security application"
 requires-python = ">=3.11"
+dynamic = ["version"]
 dependencies = [
-    "psutil>=7.0",
-    "pycaw",
-    "comtypes",
-    "opencv-python-headless"
+    "psutil>=7.0,<8",
+    "customtkinter>=6.0,<7",
+    "pywin32>=312,<313",
+    "pycaw>=20260927,<20270000",
+    "comtypes>=1.4.17,<2",
+    "opencv-python-headless>=5.1.0.95,<6",
+    "numpy>=2.5.5,<3"
 ]
 
 [project.optional-dependencies]
@@ -22,3 +25,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "sentinelguard.updates.version_manager.APP_VERSION"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

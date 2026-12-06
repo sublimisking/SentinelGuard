@@ -48,3 +48,6 @@ settings.json
 
 # Optional PyInstaller specification
 *.spec
+# Stray pytest temp dirs
+pytest-alarm-*/
+UsershasmeAppDataLocalTemp*/

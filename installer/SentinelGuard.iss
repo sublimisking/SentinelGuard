@@ -1,13 +1,15 @@
 
 #define MyAppName "SentinelGuard"
+#ifndef MyAppVersion
 #define MyAppVersion "0.1.4"
+#endif
 #define MyAppExeName "SentinelGuard.exe"
 
 [Setup]
 AppId={{3183D1E2-9B8E-456F-A935-606D0FD0EEC1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName=SentinelGuard v0.1.4
+AppVerName=SentinelGuard v{#MyAppVersion}
 AppPublisher=SentinelGuard
 
 DefaultDirName={localappdata}\Programs\SentinelGuard
@@ -17,7 +19,7 @@ PrivilegesRequired=lowest
 WizardStyle=modern
 
 OutputDir=..\release
-OutputBaseFilename=SentinelGuard-v0.1.4-Setup
+OutputBaseFilename=SentinelGuard-v{#MyAppVersion}-Setup
 
 Compression=lzma2
 SolidCompression=yes

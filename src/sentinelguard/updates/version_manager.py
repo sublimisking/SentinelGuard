@@ -7,8 +7,9 @@ from sentinelguard.updates.update_checker import (
 )
 
 
-# Calisan uygulamanin surumu. Her release'te pyproject.toml,
-# installer ve arayuz etiketiyle birlikte guncellenir.
+# Calisan uygulamanin surumu - tek kaynak. pyproject.toml bunu dinamik okur,
+# arayuz bunu kullanir; installer varsayilani ve tools/build_release.ps1
+# bu dosyadan okunur/test edilir.
 APP_VERSION = "0.1.4"
 FALLBACK_VERSION = APP_VERSION
 

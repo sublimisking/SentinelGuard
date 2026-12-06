@@ -88,8 +88,8 @@ def test_whatsnew_tab_exists_and_lists_all_items(root):
     window.show_page("whatsnew")
     assert window.current_page == "whatsnew"
     assert window.page_title.cget("text") == "Yenilikler"
-    assert len(WHATS_NEW) >= 5
-    assert any("Lens" in title for title, _ in WHATS_NEW)
+    assert len(WHATS_NEW) >= 4
+    assert any("Siren" in title for title, _ in WHATS_NEW)
 
 
 def test_settings_warns_that_lights_off_sounds_siren(root):

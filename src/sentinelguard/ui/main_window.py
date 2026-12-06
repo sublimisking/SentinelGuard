@@ -25,39 +25,27 @@ from sentinelguard.ui.theme import (
     DANGER,
 )
 
-# v0.1.3 yenilikleri: (baslik, aciklama)
+# v0.1.4 yenilikleri: (baslik, aciklama)
 WHATS_NEW = (
     (
-        "Kaldırma alarmı",
-        "Koruma açıkken bilgisayar yerinden kaldırılırsa kamera bunu fark eder "
-        "ve siren PIN beklemeden çalar.",
+        "Siren her koşulda çalar",
+        "Seçili hoparlör, ses dosyası ya da ses sistemi hata verirse siren "
+        "yedek yoldan yine çalar.",
     ),
     (
-        "Lens örtme alarmı",
-        "Kameranın önünü parmak, kâğıt ya da kapakla kapatmak da alarm verir. "
-        "Görüntü yarım saniyeden uzun süre kararırsa siren çalar.",
+        "Sensör sağlığı",
+        "Bozulan bir sensör yalnızca kendini kapatır, diğerleri korumaya "
+        "devam eder. Tüm sensörler kapanırsa siren çalar.",
     ),
     (
-        "Hassasiyet ayarı",
-        "Ayarlar > Kaldırma Alarmı bölümünden alarmı açıp kapatabilir, "
-        "hassasiyeti Düşük, Orta ya da Yüksek seçebilirsiniz. Alarm "
-        "tetiklenmiyorsa hassasiyeti yükseltin.",
+        "Koruma özeti",
+        "Koruma açılırken eksik sensör varsa bir özet gösterilir. Özet 10 "
+        "saniye sonra kendiliğinden kapanır; \"bir daha gösterme\" seçeneği "
+        "de vardır.",
     ),
     (
-        "Yeni sensör kartları",
-        "Ana sayfadaki Güvenlik Sensörleri bölümünde Kaldırma ve Kamera "
-        "kartları görünür. Kaldırma alarmı kapalıyken kartlar soluk kalır.",
-    ),
-    (
-        "Alarm nedeni olay geçmişinde",
-        "Kaldırma ve lens örtme olayları, nedenini de gösterir; örneğin "
-        "\"değişim %72\" ya da kontrast ve parlaklık değerleri.",
-    ),
-    (
-        "Gizlilik",
-        "Kamera yalnızca koruma açıkken çalışır ve koruma kapanınca kapanır. "
-        "Görüntü kaydedilmez ve hiçbir yere gönderilmez; yalnızca alarm "
-        "anındaki fotoğraf bu bilgisayarda saklanır.",
+        "Kamera dayanıklılığı",
+        "Tek bir bozuk kare artık kamerayı kapatmaz.",
     ),
 )
 
@@ -171,7 +159,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             sidebar,
-            text="v0.1.3",
+            text="v0.1.4",
             font=ctk.CTkFont(size=11),
             text_color=MUTED,
         ).pack(side="bottom", pady=22)
@@ -859,7 +847,7 @@ class MainWindow(ctk.CTkFrame):
             "home": ("Ana Sayfa", "Bilgisayarınızın güvenlik kontrol merkezi"),
             "events": ("Olay Geçmişi", "Kaydedilen güvenlik ve alarm olayları"),
             "photos": ("Fotoğraflar", "Alarm anında çekilen kamera fotoğrafları"),
-            "whatsnew": ("Yenilikler", "SentinelGuard v0.1.3 ile gelenler"),
+            "whatsnew": ("Yenilikler", "SentinelGuard v0.1.4 ile gelenler"),
             "settings": ("Ayarlar", "SentinelGuard yapılandırması"),
         }
         title, subtitle = titles[page_name]

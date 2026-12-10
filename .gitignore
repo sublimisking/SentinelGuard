@@ -51,5 +51,7 @@ settings.json
 !SentinelGuard.spec
 
 # Stray pytest temp dirs
+.phase*-tests-*/
+.codex-tmp/
 pytest-alarm-*/
-UsershasmeAppDataLocalTemp*/
+UsershasmeAppData*/

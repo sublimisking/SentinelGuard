@@ -2,15 +2,7 @@
 import customtkinter as ctk
 
 from sentinelguard.ui.theme import (
-    BACKGROUND,
-    CARD,
-    BORDER,
-    PRIMARY,
-    PRIMARY_HOVER,
-    TEXT,
-    MUTED,
-    DANGER,
-    center_window
+    CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
 
 
@@ -33,16 +25,16 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         self.output_ids = {}
 
         self.title("SentinelGuard | Alarm Hoparlörü")
-        self.configure(fg_color=BACKGROUND)
+        self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
 
-        center_window(self, 540, 360, parent)
+        center_window(self, 540, 390, parent)
 
         panel = ctk.CTkFrame(
             self,
             fg_color=CARD,
-            corner_radius=18,
+            corner_radius=10,
             border_width=1,
             border_color=BORDER
         )
@@ -56,10 +48,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(
             panel,
             text="Alarm Hoparlörü",
-            font=ctk.CTkFont(
-                size=24,
-                weight="bold"
-            ),
+            font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(25, 8))
 
@@ -72,10 +61,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(
             panel,
             text="Ses çıkış cihazı",
-            font=ctk.CTkFont(
-                size=15,
-                weight="bold"
-            ),
+            font=font(15, "semibold"),
             text_color=TEXT
         ).pack(anchor="w", padx=35)
 
@@ -85,7 +71,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
             width=430,
             height=42,
             dynamic_resizing=False,
-            fg_color=BACKGROUND
+            font=font(13), dropdown_font=font(13)
         )
         self.output_menu.pack(pady=(10, 8))
 
@@ -93,7 +79,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
             panel,
             text="Dahili bilgisayar hoparlörünüzü seçin.",
             text_color=MUTED,
-            font=ctk.CTkFont(size=12)
+            font=font(12)
         ).pack(pady=(0, 12))
 
         self.feedback = ctk.CTkLabel(
@@ -113,24 +99,24 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         ctk.CTkButton(
             buttons,
             text="Yenile",
-            width=125,
+            width=125, height=36,
+            **button_style(),
             command=self.refresh_devices
         ).pack(side="left", padx=5)
 
         ctk.CTkButton(
             buttons,
             text="Vazgeç",
-            width=125,
-            fg_color=BACKGROUND,
+            width=125, height=36,
+            **button_style(),
             command=self.destroy
         ).pack(side="left", padx=5)
 
         ctk.CTkButton(
             buttons,
             text="Kaydet",
-            width=125,
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
+            width=125, height=36,
+            **button_style("primary"),
             command=self.save
         ).pack(side="left", padx=5)
 

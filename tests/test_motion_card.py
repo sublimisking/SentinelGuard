@@ -67,17 +67,43 @@ def test_home_page_shows_lift_and_camera_sensor_cards(root):
     window, _ = make(root)
     labels = window._motion_card_labels
     assert set(labels) == {"lift", "cover"}
-    assert labels["lift"][1].cget("text") == "Cihazın yerinden kalkması"
-    assert labels["cover"][1].cget("text") == "Lensin örtülmesi"
+    assert labels["lift"][1].cget("text") == "hazır"
+    assert labels["cover"][1].cget("text") == "hazır"
 
 
 def test_sensor_cards_dim_when_lift_alarm_is_off(root):
     window, _ = make(root, state=(False, "medium"))
-    for _, description_label, _ in window._motion_card_labels.values():
-        assert description_label.cget("text") == "Kapalı (Ayarlar)"
+    for _, value in window._motion_card_labels.values():
+        assert value.cget("text") == "kapalı"
     window.motion_switch.select()
     window._on_motion_switch()
-    assert window._motion_card_labels["lift"][1].cget("text") == "Cihazın yerinden kalkması"
+    assert window._motion_card_labels["lift"][1].cget("text") == "hazır"
+
+
+def test_home_sensor_status_and_layout_across_protection_states(root):
+    from sentinelguard.ui.theme import DANGER
+
+    root.geometry("900x600")
+    root.deiconify()
+    window, _ = make(root)
+    window.pack(fill="both", expand=True)
+    usb = window._sensor_labels["usb"][1]
+    power = window._sensor_labels["power"][1]
+    health = {"usb": "active", "power": "failed"}
+    layouts = []
+    for armed, alarm, trigger, expected in (
+        (False, False, None, "hazır"),
+        (True, False, None, "izleniyor"),
+        (True, True, "USB_CONNECTED", "algılandı"),
+    ):
+        window.set_protection_state(armed, alarm, health, trigger)
+        root.update_idletasks()
+        layouts.append((window.hero.winfo_height(), usb.winfo_rooty()))
+        assert usb.cget("text") == expected
+        assert power.cget("text") == "sensör hatası"
+    assert layouts[0] == layouts[1] == layouts[2]
+    assert usb.cget("text_color") == DANGER
+    assert window.hero_title.cget("text") == "SİREN AKTİF"
 
 
 def test_whatsnew_tab_exists_and_lists_all_items(root):
@@ -88,8 +114,12 @@ def test_whatsnew_tab_exists_and_lists_all_items(root):
     window.show_page("whatsnew")
     assert window.current_page == "whatsnew"
     assert window.page_title.cget("text") == "Yenilikler"
-    assert len(WHATS_NEW) >= 4
-    assert any("Siren" in title for title, _ in WHATS_NEW)
+    assert tuple(title for title, _ in WHATS_NEW) == (
+        "Yeni görünüm",
+        "Sensörler bir bakışta",
+        "Sade güncelleme bildirimi",
+        "Son alarm",
+    )
 
 
 def test_settings_warns_that_lights_off_sounds_siren(root):

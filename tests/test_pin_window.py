@@ -44,7 +44,7 @@ def test_expired_countdown_displays_alarm():
         clock=lambda: 110.0
     )
 
-    assert get_pin_status_text(security) == "SIREN AKTIF"
+    assert get_pin_status_text(security) == "SİREN AKTİF"
 
 
 # TEST 4 - Aninda alarm olayinda alarm yazisi gorunur.
@@ -56,7 +56,7 @@ def test_immediate_alarm_displays_alarm():
         clock=lambda: 100.0
     )
 
-    assert get_pin_status_text(security) == "SIREN AKTIF"
+    assert get_pin_status_text(security) == "SİREN AKTİF"
 
 
 # SAHTE PIN PENCERESI

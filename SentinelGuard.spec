@@ -1,7 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('assets', 'assets')]
+datas = [
+    (str(asset), str(asset if asset.is_dir() else asset.parent))
+    for asset in Path('assets').iterdir()
+    if asset.name != 'fonts'
+]
+if Path('assets/fonts').is_dir():
+    datas.append(('assets/fonts', 'assets/fonts'))
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('customtkinter')

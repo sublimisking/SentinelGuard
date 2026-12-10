@@ -2,7 +2,9 @@
 
 import customtkinter as ctk
 
-from sentinelguard.ui.theme import BACKGROUND, PRIMARY, PRIMARY_HOVER, TEXT
+from sentinelguard.ui.theme import (
+    BORDER, CARD, LAYER_1, MUTED, TEXT, button_style, font,
+)
 
 
 # Pencere en fazla bu kadar acik kalir; sonra Tamam gibi kapanir.
@@ -13,19 +15,25 @@ class ArmSummaryWindow(ctk.CTkToplevel):
     def __init__(self, parent, rows, on_done):
         super().__init__(parent)
         self.title("SentinelGuard | Sensör özeti")
-        self.configure(fg_color=BACKGROUND)
+        self.configure(fg_color=LAYER_1)
         self.transient(parent)
         self.resizable(False, False)
+        panel = ctk.CTkFrame(
+            self, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER,
+        )
+        panel.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
-            self, text="Koruma aktif", text_color=TEXT,
-            font=ctk.CTkFont(size=19, weight="bold"),
+            panel, text="Koruma aktif", text_color=TEXT,
+            font=font(23, "semibold"),
         ).pack(anchor="w", padx=24, pady=(20, 8))
         for row in rows:
-            ctk.CTkLabel(self, text=row, text_color=TEXT).pack(anchor="w", padx=24)
-        suppress = ctk.CTkCheckBox(self, text="Bu uyarıyı bir daha gösterme")
+            ctk.CTkLabel(
+                panel, text=row.replace(" ⏳ ", " "), text_color=MUTED, font=font(13),
+            ).pack(anchor="w", padx=24)
+        suppress = ctk.CTkCheckBox(panel, text="Bu uyarıyı bir daha gösterme")
         suppress.pack(anchor="w", padx=24, pady=14)
 
-        countdown = ctk.CTkLabel(self, text="", text_color=TEXT)
+        countdown = ctk.CTkLabel(panel, text="", text_color=MUTED)
         countdown.pack(anchor="w", padx=24)
         state = {"done": False, "left": SUMMARY_TIMEOUT_SECONDS}
 
@@ -46,8 +54,7 @@ class ArmSummaryWindow(ctk.CTkToplevel):
         self.after(SUMMARY_TIMEOUT_SECONDS * 1000, lambda: finish(True))
 
         ctk.CTkButton(
-            self, text="Tamam", command=finish, fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
-        ).pack(padx=24, pady=(0, 20))
+            panel, text="Tamam", height=36, command=finish, **button_style("primary"),
+        ).pack(fill="x", padx=24, pady=(8, 20))
         self.protocol("WM_DELETE_WINDOW", finish)
         self.grab_set()

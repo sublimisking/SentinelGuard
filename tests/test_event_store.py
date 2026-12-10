@@ -43,3 +43,14 @@ def test_event_store_rejects_invalid_limit(tmp_path):
 
 def test_empty_store(tmp_path):
     assert EventStore(tmp_path / "events.db").recent() == []
+
+
+def test_get_last_alarm_ignores_other_events_and_returns_latest(tmp_path):
+    store = EventStore(tmp_path / "events.db")
+    store.add("ARMED", "system", "Koruma açıldı")
+    assert store.get_last_alarm() is None
+
+    store.add("ALARM_STARTED", "alarm", "İlk siren")
+    latest = store.add("ALARM_STARTED", "alarm", "Son siren")
+    store.add("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
+    assert store.get_last_alarm() == (latest.occurred_at, latest.message)

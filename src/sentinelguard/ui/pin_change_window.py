@@ -1,9 +1,9 @@
 """Mevcut PIN dogrulanarak yeni PIN belirlenen ayarlar penceresi."""
 import customtkinter as ctk
 
+from sentinelguard.ui.theme import entry as pin_field
 from sentinelguard.ui.theme import (
-    BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER,
-    TEXT, MUTED, DANGER, center_window,
+    CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
 
 
@@ -15,17 +15,17 @@ class PinChangeWindow(ctk.CTkToplevel):
         self._activate_id = None
         self.withdraw()
         self.title("SentinelGuard | PIN Değiştir")
-        self.configure(fg_color=BACKGROUND)
+        self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         center_window(self, 500, 560, parent)
 
-        panel = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18,
+        panel = ctk.CTkFrame(self, fg_color=CARD, corner_radius=10,
                             border_width=1, border_color=BORDER)
         panel.pack(fill="both", expand=True, padx=24, pady=24)
         ctk.CTkLabel(panel, text="PIN Değiştir", text_color=TEXT,
-                     font=ctk.CTkFont(size=23, weight="bold")).pack(pady=(24, 8))
+                     font=font(23, "semibold")).pack(pady=(24, 8))
         ctk.CTkLabel(panel, text="Yeni PIN 6-12 haneli ve yalnızca rakamlardan oluşmalı.",
                      text_color=MUTED, wraplength=380).pack(pady=(0, 14))
         self.old_entry = self._entry(panel, "Mevcut PIN")
@@ -36,10 +36,10 @@ class PinChangeWindow(ctk.CTkToplevel):
         self.feedback.pack(padx=20, pady=10)
         self.save_button = ctk.CTkButton(
             panel, text="PIN'i Değiştir", height=42, width=350,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER, command=self.submit)
+            **button_style("primary"), command=self.submit)
         self.save_button.pack(pady=(0, 10))
         ctk.CTkButton(panel, text="İptal", height=36, width=350,
-                     fg_color=BACKGROUND, hover_color=BORDER,
+                     **button_style(),
                      command=self.destroy).pack(pady=(0, 16))
         self.confirm_entry.bind("<Return>", lambda event: self.submit())
         self.bind("<Escape>", lambda event: self.destroy())
@@ -50,12 +50,11 @@ class PinChangeWindow(ctk.CTkToplevel):
         ctk.CTkLabel(panel, text=label, text_color=TEXT).pack(anchor="w", padx=40)
         row = ctk.CTkFrame(panel, fg_color="transparent")
         row.pack(pady=(0, 8))
-        entry = ctk.CTkEntry(row, width=270, height=40, show="*",
-                             border_color=BORDER)
+        entry = pin_field(row, width=270, height=40, show="*")
         entry.pack(side="left", padx=(0, 8))
         show_button = ctk.CTkButton(
             row, text="Göster", width=72, height=40,
-            fg_color=BACKGROUND, hover_color=BORDER,
+            **button_style(),
             command=lambda: self._toggle_visibility(entry, show_button),
         )
         show_button.pack(side="left")

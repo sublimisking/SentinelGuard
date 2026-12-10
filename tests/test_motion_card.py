@@ -115,6 +115,7 @@ def test_whatsnew_tab_exists_and_lists_all_items(root):
     assert window.current_page == "whatsnew"
     assert window.page_title.cget("text") == "Yenilikler"
     assert tuple(title for title, _ in WHATS_NEW) == (
+        "Yeni logo",
         "Yeni görünüm",
         "Sensörler bir bakışta",
         "Sade güncelleme bildirimi",

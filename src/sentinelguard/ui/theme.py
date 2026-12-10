@@ -29,6 +29,66 @@ FONT_FAMILY = "Schibsted Grotesk"
 FR_PRIVATE = 0x10
 
 
+def asset_path(name):
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+    return root / "assets" / name
+
+
+APP_USER_MODEL_ID = "SentinelGuard.App"
+
+
+def apply_app_icon(root):
+    """Pencere ve gorev cubugu ikonunu SentinelGuard logosu yapar."""
+    if sys.platform != "win32":
+        return
+    try:
+        # Python ile calisirken Windows uygulamayi python.exe grubuna koyar.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+    except (AttributeError, OSError):
+        pass
+    icon = str(asset_path("icon.ico"))
+
+    def _set():
+        try:
+            root.iconbitmap(bitmap=icon, default=icon)
+        except Exception:
+            pass
+        try:
+            # Gorev cubugu buyuk ikonu: yoksa Tk'nin tuy ikonu gorunur.
+            import tkinter as tk
+            root._sg_icon = tk.PhotoImage(file=str(asset_path("icon_256.png")))
+            root.iconphoto(True, root._sg_icon)
+        except Exception:
+            pass
+
+    def _win32():
+        # Tk sinifinin tuy ikonunu ezmek icin ikonu dogrudan pencereye yaz.
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetParent.restype = ctypes.c_void_p
+            user32.LoadImageW.restype = ctypes.c_void_p
+            user32.SendMessageW.argtypes = (
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p
+            )
+            user32.SetClassLongPtrW.argtypes = (
+                ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p
+            )
+            hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+            for size, kind, cls in ((256, 1, -14), (16, 0, -34)):
+                hicon = user32.LoadImageW(None, icon, 1, size, size, 0x10)
+                if hicon:
+                    user32.SendMessageW(hwnd, 0x80, kind, hicon)
+                    user32.SetClassLongPtrW(hwnd, cls, hicon)
+        except Exception:
+            pass
+
+    _set()
+    root.after(50, _win32)
+    root.after(400, _win32)
+    # CustomTkinter 200 ms sonra kendi ikonunu koyar; ustune tekrar yaziyoruz.
+    root.after(300, _set)
+
+
 @lru_cache(maxsize=1)
 def load_font():
     if sys.platform != "win32":

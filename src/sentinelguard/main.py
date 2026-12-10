@@ -12,7 +12,7 @@ from sentinelguard.core.audio_manager import AudioManager
 from sentinelguard.core.pin_manager import PinManager, PinStorageError
 from sentinelguard.ui.audio_settings_window import AudioSettingsWindow
 from sentinelguard.ui.pin_setup_window import PinSetupWindow
-from sentinelguard.ui.theme import BACKGROUND, center_window, configure_theme
+from sentinelguard.ui.theme import BACKGROUND, apply_app_icon, center_window, configure_theme
 from sentinelguard.updates.update_controller import UpdateController
 
 
@@ -46,6 +46,7 @@ def main():
 
     root = ctk.CTk()
     root.title("SentinelGuard")
+    apply_app_icon(root)
     root.configure(fg_color=BACKGROUND)
     root.resizable(False, False)
     center_window(root, 900, 600)

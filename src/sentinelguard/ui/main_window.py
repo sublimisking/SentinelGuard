@@ -16,11 +16,15 @@ from sentinelguard.updates.version_manager import APP_VERSION
 
 from sentinelguard.ui.theme import (
     BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER, TEXT, MUTED, LAYER_1, LAYER_2,
-    LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style,
+    LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style, asset_path,
 )
 
 # Guncel surumun yenilikleri: (baslik, aciklama)
 WHATS_NEW = (
+    (
+        "Yeni logo",
+        "SentinelGuard'ın baykuş logosu uygulama ikonu, pencere ve kenar menüde kullanılıyor.",
+    ),
     (
         "Yeni görünüm",
         "Uygulama baştan tasarlandı: gece mavisi tema, yeni yazı tipi ve sade bir düzen.",
@@ -133,10 +137,16 @@ class MainWindow(ctk.CTkFrame):
 
         brand = ctk.CTkFrame(sidebar, fg_color="transparent")
         brand.pack(fill="x", padx=14, pady=(20, 26))
-        ctk.CTkFrame(
-            brand, width=36, height=36, corner_radius=8, fg_color=LAYER_1,
-            border_width=1, border_color=STRONG_BORDER,
-        ).pack(side="left")
+        try:
+            self._logo_image = tk.PhotoImage(file=str(asset_path("logo_36.png")))
+            tk.Label(
+                brand, image=self._logo_image, bg=LAYER_1, bd=0, highlightthickness=0
+            ).pack(side="left")
+        except tk.TclError:
+            ctk.CTkFrame(
+                brand, width=36, height=36, corner_radius=8, fg_color=LAYER_1,
+                border_width=1, border_color=STRONG_BORDER,
+            ).pack(side="left")
         ctk.CTkLabel(
             brand, text="SentinelGuard", font=font(15, "semibold"), text_color=TEXT
         ).pack(side="left", padx=(10, 0))

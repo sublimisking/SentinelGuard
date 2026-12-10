@@ -1,7 +1,7 @@
 
 #define MyAppName "SentinelGuard"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.5"
+#define MyAppVersion "0.1.6"
 #endif
 #define MyAppExeName "SentinelGuard.exe"
 
@@ -24,6 +24,7 @@ OutputBaseFilename=SentinelGuard-v{#MyAppVersion}-Setup
 Compression=lzma2
 SolidCompression=yes
 
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]

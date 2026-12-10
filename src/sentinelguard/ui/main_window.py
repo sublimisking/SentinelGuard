@@ -22,24 +22,21 @@ from sentinelguard.ui.theme import (
 # Guncel surumun yenilikleri: (baslik, aciklama)
 WHATS_NEW = (
     (
-        "Siren her koşulda çalar",
-        "Seçili hoparlör, ses dosyası ya da ses sistemi hata verirse siren "
-        "yedek yoldan yine çalar.",
+        "Yeni görünüm",
+        "Uygulama baştan tasarlandı: gece mavisi tema, yeni yazı tipi ve sade bir düzen.",
     ),
     (
-        "Sensör sağlığı",
-        "Bozulan bir sensör yalnızca kendini kapatır, diğerleri korumaya "
-        "devam eder. Tüm sensörler kapanırsa siren çalar.",
+        "Sensörler bir bakışta",
+        "Ana sayfada her sensörün hazır, izleniyor ya da kapalı olduğu görünür. "
+        "Alarmı tetikleyen sensör vurgulanır.",
     ),
     (
-        "Koruma özeti",
-        "Koruma açılırken eksik sensör varsa bir özet gösterilir. Özet 10 "
-        "saniye sonra kendiliğinden kapanır; \"bir daha gösterme\" seçeneği "
-        "de vardır.",
+        "Sade güncelleme bildirimi",
+        "Yeni sürüm hazır olduğunda kenar menünün altında küçük bir kart çıkar.",
     ),
     (
-        "Kamera dayanıklılığı",
-        "Tek bir bozuk kare artık kamerayı kapatmaz.",
+        "Son alarm",
+        "Ana sayfanın altında son alarmın zamanı görünür.",
     ),
 )
 

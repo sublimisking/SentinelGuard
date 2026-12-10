@@ -10,7 +10,7 @@ from sentinelguard.updates.update_checker import (
 # Calisan uygulamanin surumu - tek kaynak. pyproject.toml bunu dinamik okur,
 # arayuz bunu kullanir; installer varsayilani ve tools/build_release.ps1
 # bu dosyadan okunur/test edilir.
-APP_VERSION = "0.1.4"
+APP_VERSION = "0.1.5"
 FALLBACK_VERSION = APP_VERSION
 
 _PATTERN = re.compile(

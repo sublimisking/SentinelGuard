@@ -114,8 +114,12 @@ def test_whatsnew_tab_exists_and_lists_all_items(root):
     window.show_page("whatsnew")
     assert window.current_page == "whatsnew"
     assert window.page_title.cget("text") == "Yenilikler"
-    assert len(WHATS_NEW) >= 4
-    assert any("Siren" in title for title, _ in WHATS_NEW)
+    assert tuple(title for title, _ in WHATS_NEW) == (
+        "Yeni görünüm",
+        "Sensörler bir bakışta",
+        "Sade güncelleme bildirimi",
+        "Son alarm",
+    )
 
 
 def test_settings_warns_that_lights_off_sounds_siren(root):

@@ -161,6 +161,15 @@ class EventStore:
 
         return self.add(code, category, message)
 
+    def get_last_alarm(self) -> tuple[str, str] | None:
+        """Return the timestamp and message of the latest recorded siren."""
+        with closing(self._connect()) as connection:
+            return connection.execute(
+                "SELECT occurred_at, message FROM security_events "
+                "WHERE code = ? ORDER BY id DESC LIMIT 1",
+                ("ALARM_STARTED",),
+            ).fetchone()
+
     def recent(self, limit: int = 100) -> list[EventRecord]:
         if not 1 <= limit <= 500:
             raise ValueError("Limit 1 ile 500 arasında olmalıdır.")

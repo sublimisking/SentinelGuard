@@ -3,8 +3,7 @@
 import customtkinter as ctk
 
 from sentinelguard.ui.theme import (
-    BACKGROUND, BORDER, CARD, MUTED, PRIMARY, PRIMARY_HOVER, TEXT,
-    center_window,
+    BORDER, CARD, MUTED, TEXT, center_window, LAYER_1, font, button_style,
 )
 
 
@@ -12,36 +11,39 @@ class WhatsNewWindow(ctk.CTkToplevel):
     def __init__(self, parent, version, items):
         super().__init__(parent)
         self.title("SentinelGuard | Yenilikler")
-        self.configure(fg_color=BACKGROUND)
+        self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
 
+        panel = ctk.CTkFrame(
+            self, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER,
+        )
+        panel.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
-            self, text=f"Yenilikler  ·  v{version}", text_color=TEXT,
-            font=ctk.CTkFont(size=21, weight="bold"),
+            panel, text=f"Yenilikler  ·  v{version}", text_color=TEXT,
+            font=font(23, "semibold"),
         ).pack(anchor="w", padx=24, pady=(22, 10))
 
-        body = ctk.CTkScrollableFrame(self, fg_color="transparent", height=300)
+        body = ctk.CTkScrollableFrame(panel, fg_color="transparent", height=300)
         body.pack(fill="both", expand=True, padx=14)
         for title, description in items:
             card = ctk.CTkFrame(
-                body, fg_color=CARD, corner_radius=12,
+                body, fg_color=CARD, corner_radius=10,
                 border_width=1, border_color=BORDER,
             )
             card.pack(fill="x", pady=(0, 10), padx=4)
             ctk.CTkLabel(
                 card, text=title, text_color=TEXT,
-                font=ctk.CTkFont(size=15, weight="bold"),
+                font=font(15, "semibold"),
             ).pack(anchor="w", padx=18, pady=(14, 4))
             ctk.CTkLabel(
                 card, text=description, text_color=MUTED,
-                font=ctk.CTkFont(size=12), wraplength=440, justify="left",
+                font=font(13), wraplength=410, justify="left",
             ).pack(anchor="w", padx=18, pady=(0, 14))
 
         ctk.CTkButton(
-            self, text="Tamam", command=self.close, fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
-        ).pack(padx=24, pady=(10, 20))
+            panel, text="Tamam", height=36, command=self.close, **button_style("primary"),
+        ).pack(anchor="e", padx=24, pady=(10, 20))
 
         self.protocol("WM_DELETE_WINDOW", self.close)
         center_window(self, 540, 520, parent)

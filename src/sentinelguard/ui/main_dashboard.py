@@ -1,14 +1,7 @@
 import customtkinter as ctk
 
 from sentinelguard.ui.theme import (
-    BACKGROUND,
-    CARD,
-    BORDER,
-    PRIMARY,
-    PRIMARY_HOVER,
-    TEXT,
-    MUTED,
-    SUCCESS
+    CARD, BORDER, TEXT, MUTED, SUCCESS, LAYER_1, font, button_style,
 )
 
 
@@ -23,7 +16,7 @@ class MainDashboard(ctk.CTkFrame):
 
         super().__init__(
             parent,
-            fg_color=BACKGROUND,
+            fg_color=LAYER_1,
             corner_radius=0
         )
 
@@ -49,18 +42,15 @@ class MainDashboard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             header,
-            text="◈  SentinelGuard",
-            font=ctk.CTkFont(
-                size=25,
-                weight="bold"
-            ),
+            text="SentinelGuard",
+            font=font(25, "semibold"),
             text_color=TEXT
         ).pack(side="left")
 
         ctk.CTkLabel(
             header,
             text="WINDOWS SECURITY",
-            font=ctk.CTkFont(size=11),
+            font=font(11),
             text_color=MUTED
         ).pack(side="right")
 
@@ -71,7 +61,7 @@ class MainDashboard(ctk.CTkFrame):
         panel = ctk.CTkFrame(
             self,
             fg_color=CARD,
-            corner_radius=18,
+            corner_radius=10,
             border_width=1,
             border_color=BORDER
         )
@@ -85,10 +75,7 @@ class MainDashboard(ctk.CTkFrame):
         ctk.CTkLabel(
             panel,
             text="Güvenlik Merkezi",
-            font=ctk.CTkFont(
-                size=24,
-                weight="bold"
-            ),
+            font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(22, 8))
 
@@ -104,7 +91,7 @@ class MainDashboard(ctk.CTkFrame):
             panel,
             textvariable=self.status_var,
             text_color=MUTED,
-            font=ctk.CTkFont(size=14)
+            font=font(14)
         ).pack(pady=(0, 14))
 
         # ======================================
@@ -122,9 +109,9 @@ class MainDashboard(ctk.CTkFrame):
         )
 
         sensors = (
-            ("⚡", "Güç izleme"),
+            ("Güç", "Güç izleme"),
             ("USB", "USB izleme"),
-            ("⌨", "Giriş izleme")
+            ("Giriş", "Giriş izleme")
         )
 
         for icon_text, name in sensors:
@@ -133,7 +120,7 @@ class MainDashboard(ctk.CTkFrame):
                 sensor_frame,
                 width=185,
                 height=105,
-                fg_color=BACKGROUND,
+                fg_color=LAYER_1,
                 corner_radius=12
             )
 
@@ -147,10 +134,7 @@ class MainDashboard(ctk.CTkFrame):
             ctk.CTkLabel(
                 card,
                 text=icon_text,
-                font=ctk.CTkFont(
-                    size=22,
-                    weight="bold"
-                ),
+                font=font(22, "semibold"),
                 text_color=SUCCESS
             ).pack(pady=(13, 5))
 
@@ -158,7 +142,7 @@ class MainDashboard(ctk.CTkFrame):
                 card,
                 text=name,
                 text_color=TEXT,
-                font=ctk.CTkFont(size=13)
+                font=font(13)
             ).pack()
 
         # ======================================
@@ -170,13 +154,7 @@ class MainDashboard(ctk.CTkFrame):
             text="Korumayı Etkinleştir",
             width=360,
             height=46,
-            corner_radius=12,
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
-            font=ctk.CTkFont(
-                size=15,
-                weight="bold"
-            ),
+                        **button_style("primary"),
             command=on_arm
         )
 
@@ -197,11 +175,7 @@ class MainDashboard(ctk.CTkFrame):
                 text="Ses Ayarları",
                 width=360,
                 height=42,
-                corner_radius=12,
-                fg_color="#263750",
-                hover_color="#344760",
-                text_color=TEXT,
-                font=ctk.CTkFont(size=14),
+                **button_style(),
                 command=on_audio_settings
             )
 
@@ -217,5 +191,5 @@ class MainDashboard(ctk.CTkFrame):
             self,
             text="SentinelGuard  •  Cihaz güvenliği",
             text_color=MUTED,
-            font=ctk.CTkFont(size=12)
+            font=font(12)
         ).pack(pady=(12, 10))

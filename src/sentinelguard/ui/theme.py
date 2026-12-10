@@ -1,21 +1,112 @@
 
+import ctypes
+from pathlib import Path
+import sys
+from functools import lru_cache
+
 import customtkinter as ctk
 
 
-BACKGROUND = "#0B1220"
-CARD = "#172338"
-BORDER = "#263750"
-PRIMARY = "#2563EB"
-PRIMARY_HOVER = "#1D4ED8"
-TEXT = "#F8FAFC"
-MUTED = "#94A3B8"
-SUCCESS = "#22C55E"
-DANGER = "#EF4444"
+LAYER_0 = "#070B1B"
+LAYER_1 = "#0A0F24"
+LAYER_2 = "#0E1430"
+LAYER_3 = "#131B3A"
+LAYER_4 = "#1A2346"
+TEXT = "#DDE2EE"
+MUTED = "#7A85A4"
+SILVER = "#B4BDD2"
+ALARM = "#E9975A"
+BORDER = "#1F2848"
+STRONG_BORDER = "#3B4770"
+
+BACKGROUND = LAYER_0
+CARD = LAYER_3
+PRIMARY = SILVER
+PRIMARY_HOVER = TEXT
+SUCCESS = SILVER
+DANGER = ALARM
+FONT_FAMILY = "Schibsted Grotesk"
+FR_PRIVATE = 0x10
+
+
+@lru_cache(maxsize=1)
+def load_font():
+    if sys.platform != "win32":
+        return False
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+    path = root / "assets" / "fonts" / "SchibstedGrotesk-wght.ttf"
+    try:
+        if not path.is_file():
+            return False
+        add_font = ctypes.windll.gdi32.AddFontResourceExW
+        add_font.argtypes = (ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_void_p)
+        add_font.restype = ctypes.c_int
+        return bool(add_font(str(path), FR_PRIVATE, None))
+    except (AttributeError, OSError):
+        return False
+
+
+def font(size, weight="normal"):
+    # Tk exposes normal and bold weights and whole pixel sizes.
+    tk_weight = "bold" if weight in ("semibold", "bold") else "normal"
+    return FONT_FAMILY, int(size + 0.5), tk_weight
+
+
+def button_style(kind="secondary"):
+    style = dict(
+        corner_radius=8, font=font(13, "semibold"),
+        fg_color=LAYER_4, hover_color=STRONG_BORDER, text_color=TEXT,
+        border_width=1, border_color=STRONG_BORDER, text_color_disabled=MUTED,
+    )
+    if kind == "primary":
+        style.update(fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+                     text_color=LAYER_1, border_width=0)
+    elif kind == "primary_disabled":
+        style.update(border_width=0)
+    elif kind == "outline":
+        style.update(fg_color="transparent", hover_color=LAYER_4)
+    elif kind == "danger":
+        style.update(text_color=DANGER, border_color=DANGER)
+    return style
+
+
+def entry(parent, **kwargs):
+    field = ctk.CTkEntry(
+        parent, corner_radius=8, fg_color=LAYER_1, border_width=1,
+        border_color=BORDER, text_color=TEXT, placeholder_text_color=MUTED,
+        **kwargs,
+    )
+    field.bind("<FocusIn>", lambda _event: field.configure(border_color=STRONG_BORDER))
+    field.bind("<FocusOut>", lambda _event: field.configure(border_color=BORDER))
+    return field
 
 
 def configure_theme():
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
+    theme = ctk.ThemeManager.theme
+    load_font()
+    theme["CTkFont"].update(family=FONT_FAMILY, size=13)
+    theme["CTkLabel"].update(text_color=TEXT)
+    theme["CTkSwitch"].update(
+        fg_color=BORDER, progress_color=STRONG_BORDER,
+        button_color=SILVER, button_hover_color=TEXT, text_color_disabled=MUTED,
+    )
+    theme["CTkCheckBox"].update(
+        fg_color=SILVER, border_color=STRONG_BORDER, hover_color=LAYER_4,
+        checkmark_color=LAYER_1, text_color=TEXT, text_color_disabled=MUTED,
+    )
+    theme["CTkSegmentedButton"].update(
+        corner_radius=8, fg_color=BORDER, selected_color=STRONG_BORDER,
+        selected_hover_color=STRONG_BORDER, unselected_color=LAYER_1,
+        unselected_hover_color=LAYER_4, text_color=TEXT, text_color_disabled=MUTED,
+    )
+    theme["CTkOptionMenu"].update(
+        corner_radius=8, fg_color=LAYER_1, button_color=LAYER_4,
+        button_hover_color=STRONG_BORDER, text_color=TEXT, text_color_disabled=MUTED,
+    )
+    theme["DropdownMenu"].update(fg_color=LAYER_1, hover_color=LAYER_4, text_color=TEXT)
+    theme["CTkScrollbar"].update(button_color=STRONG_BORDER, button_hover_color=MUTED)
 
 
 def center_window(window, width, height, parent=None):

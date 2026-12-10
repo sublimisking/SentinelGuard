@@ -3,9 +3,9 @@ import tkinter as tk
 import customtkinter as ctk
 
 from sentinelguard.core.pin_manager import PinStorageError
+from sentinelguard.ui.theme import entry as pin_field
 from sentinelguard.ui.theme import (
-    BACKGROUND, CARD, BORDER, PRIMARY,
-    PRIMARY_HOVER, TEXT, MUTED, DANGER
+    CARD, BORDER, TEXT, MUTED, DANGER, LAYER_1, font, button_style,
 )
 
 
@@ -18,13 +18,13 @@ def get_pin_status_text(security_manager):
     )
 
     if getattr(alarm, "alarm_active", False):
-        return "SIREN AKTIF"
+        return "SİREN AKTİF"
 
     if security_manager.pin_deadline is None:
-        return "SIREN AKTIF"
+        return "SİREN AKTİF"
 
     if security_manager.pin_timeout_triggered:
-        return "SIREN AKTIF"
+        return "SİREN AKTİF"
 
     remaining = (
         security_manager.pin_deadline
@@ -32,7 +32,7 @@ def get_pin_status_text(security_manager):
     )
 
     if remaining <= 0:
-        return "SIREN AKTIF"
+        return "SİREN AKTİF"
 
     return f"00:{math.ceil(remaining):02d}"
 
@@ -55,7 +55,7 @@ class PinWindow:
         self.window.withdraw()
 
         self.window.title("SentinelGuard | Güvenlik")
-        self.window.configure(fg_color=BACKGROUND)
+        self.window.configure(fg_color=LAYER_1)
         self.window.attributes("-fullscreen", True)
         self.window.attributes("-topmost", True)
 
@@ -74,7 +74,7 @@ class PinWindow:
             fg_color=CARD,
             border_width=1,
             border_color=BORDER,
-            corner_radius=20
+            corner_radius=10
         )
 
         panel.place(
@@ -86,8 +86,8 @@ class PinWindow:
 
         ctk.CTkLabel(
             panel,
-            text="◈  SentinelGuard",
-            font=ctk.CTkFont(size=27, weight="bold"),
+            text="SentinelGuard",
+            font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(35, 12))
 
@@ -97,23 +97,22 @@ class PinWindow:
             text_color=MUTED
         ).pack(pady=6)
 
-        ctk.CTkLabel(
+        self.status_label = ctk.CTkLabel(
             panel,
             textvariable=self.status_var,
-            font=ctk.CTkFont(size=48, weight="bold"),
-            text_color=DANGER
-        ).pack(pady=(20, 18))
+            font=font(48, "semibold"),
+            text_color=TEXT
+        )
+        self.status_label.pack(pady=(20, 18))
 
-        self.pin_entry = ctk.CTkEntry(
+        self.pin_entry = pin_field(
             panel,
             width=340,
             height=48,
             show="*",
             placeholder_text="PIN girin",
             justify="center",
-            corner_radius=10,
-            border_color=BORDER,
-            font=ctk.CTkFont(size=20)
+            font=font(20)
         )
         self.pin_entry.pack(pady=8)
 
@@ -128,9 +127,7 @@ class PinWindow:
             command=self._submit_pin,
             width=340,
             height=48,
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
-            corner_radius=10
+            **button_style("primary"),
         ).pack(pady=14)
 
         ctk.CTkLabel(
@@ -173,9 +170,10 @@ class PinWindow:
 
         self.security_manager.check_pin_timeout()
 
-        self.status_var.set(
-            get_pin_status_text(self.security_manager)
-        )
+        status = get_pin_status_text(self.security_manager)
+        if status != self.status_var.get():
+            self.status_var.set(status)
+            self.status_label.configure(text_color=DANGER if status == "SİREN AKTİF" else TEXT)
 
         self._after_id = self.window.after(
             100,

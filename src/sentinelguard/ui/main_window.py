@@ -1,7 +1,7 @@
 """SentinelGuard ana penceresi: yalnizca gorunum ve kullanici eylemleri.
 
 Güvenlik mantığı bu dosyada bulunmaz. Butonlar app.py'den gelen
-callback'leri çağırır; uygulama durumu status_var üzerinden güncellenir.
+callback'leri çağırır. status_var, işlem geri bildirimlerini taşır.
 """
 
 from datetime import datetime
@@ -15,15 +15,8 @@ from sentinelguard.core.camera_capture import make_png_base64
 from sentinelguard.updates.version_manager import APP_VERSION
 
 from sentinelguard.ui.theme import (
-    BACKGROUND,
-    CARD,
-    BORDER,
-    PRIMARY,
-    PRIMARY_HOVER,
-    TEXT,
-    MUTED,
-    SUCCESS,
-    DANGER,
+    BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER, TEXT, MUTED, LAYER_1, LAYER_2,
+    LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style,
 )
 
 # Guncel surumun yenilikleri: (baslik, aciklama)
@@ -56,10 +49,24 @@ MOTION_LIGHT_WARNING = (
     "iyi aydınlatılmış yerler için tasarlandı."
 )
 
-SIDEBAR = "#101B2D"
-EVENT_BG = "#101B2D"
-SUCCESS_HOVER = "#16A34A"
-ACTIVE_NAV = "#1D3B62"
+EVENT_BG = LAYER_3
+
+SENSOR_TRIGGERS = {
+    "POWER_DISCONNECTED": "power",
+    "USB_CONNECTED": "usb",
+    "USB_DISCONNECTED": "usb",
+    "INPUT_DETECTED": "input",
+    "MOTION_DETECTED": "lift",
+    "CAMERA_OBSTRUCTED": "cover",
+    "PERSON_DETECTED": "cover",
+}
+
+SENSOR_OFF = {
+    "off_disabled": "kapalı",
+    "off_no_battery": "batarya yok",
+    "off_no_adapter": "adaptör yok",
+    "failed": "sensör hatası",
+}
 
 
 class MainWindow(ctk.CTkFrame):
@@ -80,14 +87,19 @@ class MainWindow(ctk.CTkFrame):
         on_install_update=None,
         on_get_arm_summary=None,
         on_set_arm_summary=None,
+        on_request_pin=None,
+        on_get_last_alarm=None,
     ):
         super().__init__(parent, fg_color=BACKGROUND, corner_radius=0)
 
         # Butonlar olusturulmadan once callback'leri sakla.
         self.on_arm = on_arm
+        self.on_request_pin = on_request_pin
+        self._protection = None
         self.on_audio_settings = on_audio_settings
         self.on_pin_change = on_pin_change
         self.on_get_events = on_get_events or (lambda: [])
+        self.on_get_last_alarm = on_get_last_alarm or self._last_alarm_from_recent_events
         self.on_list_photos = on_list_photos or (lambda: [])
         self.on_delete_photo = on_delete_photo
         self.on_get_arm_summary = on_get_arm_summary
@@ -117,24 +129,20 @@ class MainWindow(ctk.CTkFrame):
 
     def _build_sidebar(self):
         sidebar = ctk.CTkFrame(
-            self, width=210, fg_color=SIDEBAR, corner_radius=0
+            self, width=200, fg_color=LAYER_1, corner_radius=12
         )
-        sidebar.pack(side="left", fill="y")
+        sidebar.pack(side="left", fill="y", padx=(10, 10), pady=10)
         sidebar.pack_propagate(False)
 
+        brand = ctk.CTkFrame(sidebar, fg_color="transparent")
+        brand.pack(fill="x", padx=14, pady=(20, 26))
+        ctk.CTkFrame(
+            brand, width=36, height=36, corner_radius=8, fg_color=LAYER_1,
+            border_width=1, border_color=STRONG_BORDER,
+        ).pack(side="left")
         ctk.CTkLabel(
-            sidebar,
-            text="◈  SentinelGuard",
-            font=ctk.CTkFont(size=21, weight="bold"),
-            text_color=TEXT,
-        ).pack(pady=(34, 6))
-
-        ctk.CTkLabel(
-            sidebar,
-            text="SECURITY CENTER",
-            font=ctk.CTkFont(size=10),
-            text_color=MUTED,
-        ).pack(pady=(0, 36))
+            brand, text="SentinelGuard", font=font(15, "semibold"), text_color=TEXT
+        ).pack(side="left", padx=(10, 0))
 
         for key, name in (
             ("whatsnew", "Yenilikler"),
@@ -146,43 +154,55 @@ class MainWindow(ctk.CTkFrame):
             button = ctk.CTkButton(
                 sidebar,
                 text=name,
-                width=182,
-                height=44,
-                corner_radius=10,
+                height=38,
+                corner_radius=8,
                 fg_color="transparent",
-                hover_color=ACTIVE_NAV,
+                hover_color=LAYER_3,
+                font=font(14),
                 text_color=MUTED,
                 anchor="w",
                 command=lambda page=key: self.show_page(page),
             )
-            button.pack(padx=14, pady=5)
+            button.pack(fill="x", padx=10, pady=2)
             self.nav_buttons[key] = button
 
-        ctk.CTkLabel(
+        self.sidebar_version = ctk.CTkLabel(
             sidebar,
             text=f"v{APP_VERSION}",
-            font=ctk.CTkFont(size=11),
+            font=font(11),
             text_color=MUTED,
-        ).pack(side="bottom", pady=22)
+        )
+        self.sidebar_version.pack(side="bottom", pady=(8, 14))
+
+        self.update_card = ctk.CTkFrame(sidebar, fg_color=LAYER_3, corner_radius=10)
+        self.update_version = ctk.CTkLabel(
+            self.update_card, text="", font=font(14, "medium"), text_color=TEXT,
+        )
+        self.update_version.pack(anchor="w", padx=10, pady=(8, 2))
+        ctk.CTkButton(
+            self.update_card, text="Güncelle", height=30,
+            **button_style(), command=lambda: self.show_page("settings"),
+        ).pack(fill="x", padx=10, pady=(0, 10))
 
     def _build_content(self):
         content = ctk.CTkFrame(
-            self, fg_color=BACKGROUND, corner_radius=0
+            self, fg_color=LAYER_2, corner_radius=12
         )
-        content.pack(side="left", fill="both", expand=True)
+        content.pack(side="left", fill="both", expand=True, padx=(0, 10), pady=10)
 
+        heading = ctk.CTkFrame(content, fg_color="transparent")
+        heading.pack(fill="x", padx=30, pady=(26, 0))
         self.page_title = ctk.CTkLabel(
-            content,
+            heading,
             text="",
-            font=ctk.CTkFont(size=26, weight="bold"),
+            font=font(24, "semibold"),
             text_color=TEXT,
         )
-        self.page_title.pack(anchor="w", padx=30, pady=(26, 4))
+        self.page_title.pack(anchor="w", pady=(0, 4))
 
         self.page_subtitle = ctk.CTkLabel(
-            content, text="", font=ctk.CTkFont(size=13), text_color=MUTED
+            heading, text="", font=font(13), text_color=MUTED
         )
-        self.page_subtitle.pack(anchor="w", padx=30, pady=(0, 18))
 
         self.page_container = ctk.CTkFrame(
             content, fg_color="transparent"
@@ -201,140 +221,228 @@ class MainWindow(ctk.CTkFrame):
         page = ctk.CTkFrame(self.page_container, fg_color="transparent")
         self.pages["home"] = page
 
-        hero = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
-            border_width=1, border_color=BORDER,
+        self.hero = ctk.CTkFrame(
+            page, fg_color=LAYER_3, corner_radius=12, border_color=DANGER,
         )
-        hero.pack(fill="x", pady=(0, 18))
+        self.hero.pack(fill="x", pady=(0, 12))
 
-        # Guncelleme varsa sag ustte yesil indirme ikonu gorunur.
-        self.update_badge = ctk.CTkButton(
-            hero, text="⬇", width=38, height=38, corner_radius=19,
-            fg_color=SUCCESS, hover_color=SUCCESS_HOVER,
-            text_color="#FFFFFF",
-            font=ctk.CTkFont(size=18, weight="bold"),
-            command=lambda: self.show_page("settings"),
+        body = ctk.CTkFrame(self.hero, fg_color="transparent")
+        body.pack(fill="x", padx=34, pady=30)
+        status = ctk.CTkFrame(body, fg_color="transparent")
+        status.pack(anchor="w")
+        self.status_dot = ctk.CTkFrame(status, width=10, height=10, corner_radius=5)
+        self.status_dot.pack(side="left", padx=(0, 8))
+        self.hero_status = ctk.CTkLabel(status, text="", font=font(13), height=18)
+        self.hero_status.pack(side="left")
+        self.hero_title = ctk.CTkLabel(
+            body, text="", font=font(52, "bold"), text_color=TEXT, anchor="w",
         )
+        self.hero_title.pack(fill="x", pady=(4, 4))
+        description_slot = ctk.CTkFrame(body, fg_color="transparent", height=42)
+        description_slot.pack(fill="x")
+        description_slot.pack_propagate(False)
+        self.hero_description = ctk.CTkLabel(
+            description_slot, text="", font=font(13), text_color=MUTED, anchor="w",
+            justify="left", wraplength=480,
+        )
+        self.hero_description.pack(fill="x")
+        body.bind("<Configure>", lambda event: self.hero_description.configure(
+            wraplength=max(1, event.width)
+        ))
 
-        ctk.CTkLabel(
-            hero, text="◈", font=ctk.CTkFont(size=42, weight="bold"),
-            text_color=PRIMARY,
-        ).pack(pady=(12, 0))
+        self.arm_button = ctk.CTkButton(
+            body, height=44, width=154, corner_radius=8, font=font(15, "semibold"),
+            border_color=STRONG_BORDER, text_color_disabled=MUTED,
+        )
+        self.arm_button.pack(anchor="w", pady=(16, 0))
 
-        ctk.CTkLabel(
-            hero, text="Güvenlik Durumu",
-            font=ctk.CTkFont(size=18, weight="bold"), text_color=TEXT,
-        ).pack(pady=(0, 6))
-
-        ctk.CTkLabel(
-            hero, textvariable=self.status_var,
-            font=ctk.CTkFont(size=14), text_color=MUTED,
-            wraplength=480,
-        ).pack(pady=(0, 18))
-
-        ctk.CTkLabel(
-            page, text="Güvenlik Sensörleri",
-            font=ctk.CTkFont(size=17, weight="bold"), text_color=TEXT,
-        ).pack(anchor="w", pady=(0, 10))
+        self.home_feedback = ctk.CTkLabel(
+            page, textvariable=self.status_var, font=font(13), text_color=MUTED,
+            anchor="w", justify="left", wraplength=510,
+        )
+        self._status_trace = self.status_var.trace_add("write", self._refresh_home_feedback)
 
         sensor_frame = ctk.CTkFrame(page, fg_color="transparent")
         sensor_frame.pack(fill="x")
         for column in range(3):
             sensor_frame.grid_columnconfigure(column, weight=1, uniform="sensor")
 
-        # (anahtar, baslik, aciklama): anahtari olan kartlar kaldirma alarmi
-        # ayarina gore guncellenir (_refresh_motion_cards).
         sensors = (
-            (None, "GÜÇ", "Adaptör bağlantısı"),
-            (None, "USB", "Cihaz değişimleri"),
-            (None, "GİRİŞ", "Klavye ve fare"),
-            ("lift", "KALDIRMA", "Cihazın yerinden kalkması"),
-            ("cover", "KAMERA", "Lensin örtülmesi"),
+            ("power", "Güç"),
+            ("usb", "USB"),
+            ("input", "Giriş"),
+            ("lift", "Kaldırma"),
+            ("cover", "Kamera"),
         )
-        self._motion_card_labels = {}
-        for index, (key, name, description) in enumerate(sensors):
+        self._sensor_labels = {}
+        for index, (key, name) in enumerate(sensors):
             row, column = divmod(index, 3)
-            card = ctk.CTkFrame(
-                sensor_frame, fg_color=CARD, corner_radius=12,
-                border_width=1, border_color=BORDER,
-            )
-            card.grid(row=row, column=column, sticky="nsew", padx=5, pady=5)
+            card = ctk.CTkFrame(sensor_frame, fg_color=LAYER_3, corner_radius=10)
+            gap = (0 if column == 0 else 5, 0 if column == 2 else 5)
+            card.grid(row=row, column=column, sticky="nsew", padx=gap, pady=(0, 10))
             name_label = ctk.CTkLabel(
-                card, text=name, font=ctk.CTkFont(size=16, weight="bold"),
-                text_color=PRIMARY,
+                card, text=name, font=font(13), text_color=MUTED, height=16,
             )
-            name_label.pack(pady=(15, 5))
-            description_label = ctk.CTkLabel(
-                card, text=description, font=ctk.CTkFont(size=11),
-                text_color=MUTED,
+            name_label.pack(anchor="w", padx=12, pady=(9, 2))
+            value = ctk.CTkLabel(
+                card, text="", font=font(14.5, "semibold"),
+                text_color=TEXT, height=20, justify="left",
             )
-            description_label.pack(pady=(0, 15))
-            if key is not None:
-                self._motion_card_labels[key] = (
-                    name_label, description_label, description
-                )
+            value.pack(anchor="w", padx=12, pady=(0, 9))
+            card.bind("<Configure>", lambda event, label=value: label.configure(
+                wraplength=max(1, event.width - 24)
+            ))
+            self._sensor_labels[key] = (name_label, value)
+        self._motion_card_labels = {
+            key: self._sensor_labels[key] for key in ("lift", "cover")
+        }
+        self._sensor_fonts = (font(14.5), font(14.5, "semibold"))
 
-        self.arm_button = ctk.CTkButton(
-            page, text="Korumayı Etkinleştir", height=50,
-            corner_radius=12, fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
-            font=ctk.CTkFont(size=15, weight="bold"),
-            command=self.on_arm,
+        self.last_alarm_row = ctk.CTkFrame(page, fg_color="transparent")
+        ctk.CTkFrame(
+            self.last_alarm_row, width=8, height=8, corner_radius=4, fg_color=DANGER,
+        ).pack(side="left", padx=(0, 8))
+        self.last_alarm_label = ctk.CTkLabel(
+            self.last_alarm_row, text="", font=font(12.5), text_color=MUTED,
         )
-        self.arm_button.pack(fill="x", pady=(24, 8))
+        self.last_alarm_label.pack(side="left")
+        self.set_protection_state(False, False, {})
+
+    def destroy(self):
+        self.status_var.trace_remove("write", self._status_trace)
+        super().destroy()
+
+    def _refresh_home_feedback(self, *_):
+        text = self.status_var.get()
+        if text in ("Koruma kapalı.", "Koruma kapatıldı.") or text.startswith("Koruma aktif."):
+            self.home_feedback.pack_forget()
+        else:
+            self.home_feedback.pack(side="bottom", anchor="w")
+
+    def set_protection_state(self, armed, alarm_active, sensor_health, trigger=None):
+        state = (armed, alarm_active, dict(sensor_health), trigger)
+        if state == self._protection:
+            return
+        previous = self._protection
+        self._protection = state
+        if alarm_active:
+            status, title = "Alarm çalıyor", "SİREN AKTİF"
+            description, action = "Güvenlik doğrulaması gerekiyor", "Kilidi Aç"
+        elif armed:
+            status, title = "Koruma devrede", "Koruma açık"
+            description = (
+                "Fare, klavye ya da hareket algılanır ve PIN girilmezse siren çalar, "
+                "kamera fotoğraf çeker."
+            )
+            action = "Korumayı kapat"
+        else:
+            status, title = "Koruma devre dışı", "Koruma kapalı"
+            description = (
+                "Bilgisayarın başından kalkarken korumayı aç. PIN girilmezse siren çalar, "
+                "kamera fotoğraf çeker."
+            )
+            action = "Korumayı aç"
+
+        panel_color = LAYER_4 if armed or alarm_active else LAYER_3
+        dot_color = DANGER if alarm_active else PRIMARY if armed else MUTED
+        self.hero.configure(fg_color=panel_color, border_width=int(alarm_active))
+        self.status_dot.configure(
+            fg_color=dot_color if armed or alarm_active else panel_color,
+            border_width=1, border_color=dot_color,
+        )
+        self.hero_status.configure(text=status, text_color=TEXT if armed else MUTED)
+        self.hero_title.configure(text=title)
+        self.hero_description.configure(text=description)
+        outlined = armed or alarm_active
+        self.arm_button.configure(
+            text=action, fg_color=LAYER_4 if outlined else PRIMARY,
+            hover_color=STRONG_BORDER if outlined else PRIMARY_HOVER,
+            text_color=TEXT if outlined else LAYER_1, border_width=int(outlined),
+            command=self.on_request_pin if outlined else self.on_arm,
+            state="normal",
+        )
+        self._refresh_motion_cards()
+        if previous is not None and previous[:2] != state[:2]:
+            self._refresh_last_alarm()
+
+    def _refresh_last_alarm(self):
+        try:
+            alarm = self.on_get_last_alarm()
+        except Exception:
+            alarm = None
+        if alarm is None:
+            self.last_alarm_row.pack_forget()
+            return
+        occurred_at, message = alarm
+        try:
+            timestamp = datetime.fromisoformat(occurred_at).strftime("%d.%m.%Y %H:%M")
+        except (ValueError, TypeError):
+            timestamp = str(occurred_at)
+        self.last_alarm_label.configure(text=f"Son alarm · {timestamp} · {message}")
+        self.last_alarm_row.pack(side="bottom", fill="x")
+
+    def _last_alarm_from_recent_events(self):
+        for event in self.on_get_events():
+            if event.code == "ALARM_STARTED":
+                return event.occurred_at, event.message
+        return None
 
     def _build_events_page(self):
         page = ctk.CTkFrame(self.page_container, fg_color="transparent")
         self.pages["events"] = page
 
-        toolbar = ctk.CTkFrame(page, fg_color="transparent")
+        toolbar = ctk.CTkFrame(page, fg_color=CARD, corner_radius=10)
         toolbar.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
             toolbar, text="Son 10 olay",
-            font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT,
-        ).pack(side="left")
+            font=font(14, "semibold"), text_color=TEXT,
+        ).pack(side="left", padx=14, pady=10)
 
         ctk.CTkButton(
             toolbar, text="Yenile", width=90, height=34,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("primary"),
             command=self.refresh_events,
-        ).pack(side="right")
+        ).pack(side="right", padx=10, pady=8)
 
-        self.events_list = ctk.CTkScrollableFrame(
-            page, fg_color=CARD, corner_radius=14,
-            border_width=1, border_color=BORDER,
-        )
-        self.events_list.pack(fill="both", expand=True)
+        self.events_list, self._events_notice = self._build_list(page)
 
         ctk.CTkLabel(
             page,
             text="Kayıtlar bu bilgisayarda saklanır. PIN değerleri kaydedilmez.",
-            font=ctk.CTkFont(size=11), text_color=MUTED,
+            font=font(11), text_color=MUTED,
         ).pack(anchor="w", pady=(10, 0))
+
+    @staticmethod
+    def _build_list(page):
+        panel = ctk.CTkFrame(page, fg_color=LAYER_1, corner_radius=12)
+        panel.pack(fill="both", expand=True)
+        items = ctk.CTkScrollableFrame(panel, fg_color="transparent", corner_radius=12)
+        items.pack(fill="both", expand=True, padx=4, pady=4)
+        notice = ctk.CTkLabel(panel, text="", font=font(13), wraplength=470)
+        return items, notice
+
+    @staticmethod
+    def _show_list_notice(notice, text, color=MUTED):
+        notice.configure(text=text, text_color=color)
+        notice.place(relx=0.5, rely=0.5, anchor="center")
+        notice.lift()
 
     def refresh_events(self):
         """Olay sayfasi acilinca ve Yenile'ye basilinca calisir."""
         self._photo_refs = []
+        self._events_notice.place_forget()
         for widget in self.events_list.winfo_children():
             widget.destroy()
 
         try:
             records = self.on_get_events()
         except Exception as error:
-            ctk.CTkLabel(
-                self.events_list,
-                text=f"Olay geçmişi okunamadı: {error}",
-                text_color=DANGER, wraplength=470,
-            ).pack(padx=12, pady=20)
+            self._show_list_notice(self._events_notice, f"Olay geçmişi okunamadı: {error}", DANGER)
             return
 
         if not records:
-            ctk.CTkLabel(
-                self.events_list,
-                text="Henüz kaydedilmiş güvenlik olayı yok.",
-                text_color=MUTED,
-            ).pack(padx=12, pady=24)
+            self._show_list_notice(self._events_notice, "Henüz kaydedilmiş güvenlik olayı yok.")
             return
 
         category_names = {
@@ -346,7 +454,7 @@ class MainWindow(ctk.CTkFrame):
         category_colors = {
             "security": PRIMARY,
             "alarm": DANGER,
-            "auth": "#38BDF8",
+            "auth": PRIMARY,
             "system": MUTED,
         }
 
@@ -362,7 +470,7 @@ class MainWindow(ctk.CTkFrame):
             ctk.CTkLabel(
                 header,
                 text=category_names.get(event.category, "OLAY"),
-                font=ctk.CTkFont(size=10, weight="bold"),
+                font=font(10, "semibold"),
                 text_color=category_colors.get(event.category, MUTED),
             ).pack(side="left")
 
@@ -375,12 +483,12 @@ class MainWindow(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 header, text=timestamp,
-                font=ctk.CTkFont(size=11), text_color=MUTED,
+                font=font(11), text_color=MUTED,
             ).pack(side="right")
 
             ctk.CTkLabel(
                 item, text=event.message,
-                font=ctk.CTkFont(size=13), text_color=TEXT,
+                font=font(13), text_color=TEXT,
                 anchor="w", justify="left", wraplength=470,
             ).pack(fill="x", padx=14, pady=(0, 12))
 
@@ -396,7 +504,7 @@ class MainWindow(ctk.CTkFrame):
         if encoded is None:
             ctk.CTkLabel(
                 item, text="Fotoğraf silinmiş veya açılamıyor.",
-                font=ctk.CTkFont(size=11), text_color=MUTED, anchor="w",
+                font=font(11), text_color=MUTED, anchor="w",
             ).pack(fill="x", padx=14, pady=(0, 12))
             return
 
@@ -414,6 +522,7 @@ class MainWindow(ctk.CTkFrame):
             return
         window = ctk.CTkToplevel(self)
         window.title("Alarm Fotoğrafı")
+        window.configure(fg_color=LAYER_1)
         image = tk.PhotoImage(data=encoded)
         label = tk.Label(window, image=image, bd=0)
         label.image = image  # referansi pencereye bagla
@@ -424,54 +533,43 @@ class MainWindow(ctk.CTkFrame):
         page = ctk.CTkFrame(self.page_container, fg_color="transparent")
         self.pages["photos"] = page
 
-        toolbar = ctk.CTkFrame(page, fg_color="transparent")
+        toolbar = ctk.CTkFrame(page, fg_color=CARD, corner_radius=10)
         toolbar.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
             toolbar, text="Alarm fotoğrafları (en fazla 5)",
-            font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT,
-        ).pack(side="left")
+            font=font(14, "semibold"), text_color=TEXT,
+        ).pack(side="left", padx=14, pady=10)
 
         ctk.CTkButton(
             toolbar, text="Yenile", width=90, height=34,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("primary"),
             command=self.refresh_photos,
-        ).pack(side="right")
+        ).pack(side="right", padx=10, pady=8)
 
-        self.photos_list = ctk.CTkScrollableFrame(
-            page, fg_color=CARD, corner_radius=14,
-            border_width=1, border_color=BORDER,
-        )
-        self.photos_list.pack(fill="both", expand=True)
+        self.photos_list, self._photos_notice = self._build_list(page)
 
         ctk.CTkLabel(
             page,
             text="Fotoğraflar yalnızca bu bilgisayarda saklanır.",
-            font=ctk.CTkFont(size=11), text_color=MUTED,
+            font=font(11), text_color=MUTED,
         ).pack(anchor="w", pady=(10, 0))
 
     def refresh_photos(self):
         """Fotograflar sayfasi acilinca, Yenile'de ve silmeden sonra calisir."""
         self._photo_page_refs = []
+        self._photos_notice.place_forget()
         for widget in self.photos_list.winfo_children():
             widget.destroy()
 
         try:
             photos = list(self.on_list_photos())
         except Exception as error:
-            ctk.CTkLabel(
-                self.photos_list,
-                text=f"Fotoğraflar okunamadı: {error}",
-                text_color=DANGER, wraplength=470,
-            ).pack(padx=12, pady=20)
+            self._show_list_notice(self._photos_notice, f"Fotoğraflar okunamadı: {error}", DANGER)
             return
 
         if not photos:
-            ctk.CTkLabel(
-                self.photos_list,
-                text="Henüz alarm fotoğrafı yok.",
-                text_color=MUTED,
-            ).pack(padx=12, pady=24)
+            self._show_list_notice(self._photos_notice, "Henüz alarm fotoğrafı yok.")
             return
 
         for photo in photos:
@@ -512,7 +610,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             info, text=self._photo_time_text(photo),
-            font=ctk.CTkFont(size=13, weight="bold"), text_color=TEXT,
+            font=font(13, "semibold"), text_color=TEXT,
             anchor="w",
         ).pack(fill="x")
 
@@ -521,12 +619,12 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkButton(
             buttons, text="Büyüt", width=90, height=32,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("primary"),
             command=lambda p=photo: self.open_photo(p),
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
             buttons, text="Sil", width=90, height=32,
-            fg_color=DANGER, hover_color="#B91C1C",
+            **button_style("danger"),
             command=lambda p=photo: self.delete_photo(p),
         ).pack(side="left")
 
@@ -550,86 +648,88 @@ class MainWindow(ctk.CTkFrame):
 
     def _build_whatsnew_page(self):
         page = ctk.CTkScrollableFrame(
-            self.page_container, fg_color="transparent"
+            self.page_container, fg_color="transparent", corner_radius=0, border_width=0,
         )
         self.pages["whatsnew"] = page
 
         for title, description in WHATS_NEW:
             card = ctk.CTkFrame(
-                page, fg_color=CARD, corner_radius=12,
+                page, fg_color=CARD, corner_radius=10,
                 border_width=1, border_color=BORDER,
             )
             card.pack(fill="x", pady=(0, 10))
             ctk.CTkLabel(
                 card, text=title,
-                font=ctk.CTkFont(size=16, weight="bold"), text_color=TEXT,
+                font=font(15, "semibold"), text_color=TEXT,
             ).pack(anchor="w", padx=20, pady=(16, 4))
             ctk.CTkLabel(
                 card, text=description,
-                font=ctk.CTkFont(size=12), text_color=MUTED,
+                font=font(13), text_color=MUTED,
                 wraplength=470, justify="left",
             ).pack(anchor="w", padx=20, pady=(0, 16))
 
     def _build_settings_page(self):
         # Kartlar 600px pencereye sigmiyor; kaydirilabilir sayfa.
-        page = ctk.CTkScrollableFrame(self.page_container, fg_color="transparent")
+        page = ctk.CTkScrollableFrame(
+            self.page_container, fg_color="transparent", corner_radius=0, border_width=0,
+        )
         self.pages["settings"] = page
 
         speaker_card = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
+            page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
         )
-        speaker_card.pack(fill="x", pady=(0, 16))
+        speaker_card.pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(
             speaker_card, text="Alarm Hoparlörü",
-            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+            font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(23, 7))
         ctk.CTkLabel(
             speaker_card,
             text="Siren için bilgisayarınızın dahili hoparlörünü seçin.",
-            font=ctk.CTkFont(size=12), text_color=MUTED,
+            font=font(13), text_color=MUTED,
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
         self.audio_button = ctk.CTkButton(
             speaker_card, text="Ses Çıkışını Ayarla",
             width=215, height=43,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("outline"),
             command=self.on_audio_settings,
         )
         self.audio_button.pack(anchor="w", padx=24, pady=(0, 24))
 
         pin_card = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
+            page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
         )
         pin_card.pack(fill="x")
         ctk.CTkLabel(
             pin_card, text="PIN Güvenliği",
-            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+            font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             pin_card,
             text="Mevcut PIN’inizi doğrulayarak yeni bir PIN belirleyin.",
-            font=ctk.CTkFont(size=12), text_color=MUTED,
+            font=font(13), text_color=MUTED,
         ).pack(anchor="w", padx=24, pady=(0, 24))
 
         self.pin_change_button = ctk.CTkButton(
             pin_card, text="PIN Değiştir", width=215, height=43,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("outline"),
             command=self.on_pin_change,
             state="normal" if self.on_pin_change is not None else "disabled",
         )
         self.pin_change_button.pack(anchor="w", padx=24, pady=(0, 20))
 
         camera_card = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
+            page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
         )
-        camera_card.pack(fill="x", pady=(16, 0))
+        camera_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
             camera_card, text="Alarm Fotoğrafı",
-            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+            font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             camera_card,
@@ -638,7 +738,7 @@ class MainWindow(ctk.CTkFrame):
                 "En fazla 5 fotoğraf saklanır; fotoğraflar yalnızca bu "
                 "bilgisayarda kalır."
             ),
-            font=ctk.CTkFont(size=12), text_color=MUTED,
+            font=font(13), text_color=MUTED,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
@@ -664,13 +764,13 @@ class MainWindow(ctk.CTkFrame):
             self.summary_switch.select()
 
         motion_card = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
+            page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
         )
-        motion_card.pack(fill="x", pady=(16, 0))
+        motion_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
             motion_card, text="Kaldırma Alarmı",
-            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+            font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             motion_card,
@@ -678,12 +778,12 @@ class MainWindow(ctk.CTkFrame):
                 "Kamera yalnızca koruma açıkken çalışır. Görüntü kaydedilmez "
                 "ve hiçbir yere gönderilmez."
             ),
-            font=ctk.CTkFont(size=12), text_color=MUTED,
+            font=font(13), text_color=MUTED,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 10))
         ctk.CTkLabel(
             motion_card, text=MOTION_LIGHT_WARNING,
-            font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B",
+            font=font(12, "semibold"), text_color=PRIMARY,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
@@ -715,17 +815,17 @@ class MainWindow(ctk.CTkFrame):
         self._show_motion_state()
 
         update_card = ctk.CTkFrame(
-            page, fg_color=CARD, corner_radius=16,
+            page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
         )
-        update_card.pack(fill="x", pady=(16, 0))
+        update_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
             update_card, text="Güncellemeler",
-            font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT,
+            font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             update_card, textvariable=self.update_status_var,
-            font=ctk.CTkFont(size=12), text_color=MUTED,
+            font=font(13), text_color=MUTED,
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
         buttons = ctk.CTkFrame(update_card, fg_color="transparent")
@@ -733,7 +833,7 @@ class MainWindow(ctk.CTkFrame):
 
         self.check_update_button = ctk.CTkButton(
             buttons, text="Kontrol Et", width=150, height=43,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("outline"),
             command=self.on_check_update,
             state="normal" if self.on_check_update is not None else "disabled",
         )
@@ -741,7 +841,7 @@ class MainWindow(ctk.CTkFrame):
 
         self.install_update_button = ctk.CTkButton(
             buttons, text="Güncelle", width=150, height=43,
-            fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+            **button_style("primary_disabled"),
             command=self.on_install_update,
             state="disabled",
         )
@@ -787,15 +887,23 @@ class MainWindow(ctk.CTkFrame):
         self._refresh_motion_cards()
 
     def _refresh_motion_cards(self):
-        # Ana ekrandaki kaldirma/kamera kartlari ayar kapaliyken soluk gorunur.
-        labels = getattr(self, "_motion_card_labels", None)
-        if not labels:
-            return
-        enabled = getattr(self, "_motion_enabled", True)
-        for name_label, description_label, description in labels.values():
-            name_label.configure(text_color=PRIMARY if enabled else MUTED)
-            description_label.configure(
-                text=description if enabled else "Kapalı (Ayarlar)"
+        armed, alarm_active, health, trigger = self._protection
+        motion_enabled = getattr(self, "_motion_enabled", True)
+        triggered_sensor = SENSOR_TRIGGERS.get(trigger) if alarm_active else None
+        for key, (_, value) in self._sensor_labels.items():
+            motion_sensor = key in self._motion_card_labels
+            state = health.get("motion" if motion_sensor else key)
+            if motion_sensor and not motion_enabled:
+                state = "off_disabled"
+            triggered = key == triggered_sensor
+            unavailable = SENSOR_OFF.get(state)
+            highlighted = triggered or state == "failed"
+            dimmed = bool(unavailable) and not highlighted
+            status = unavailable or ("izleniyor" if armed else "hazır")
+            value.configure(
+                text="algılandı" if triggered else status,
+                text_color=DANGER if highlighted else MUTED if dimmed else TEXT,
+                font=self._sensor_fonts[not dimmed],
             )
 
     def _save_motion(self, enabled, level):
@@ -822,13 +930,19 @@ class MainWindow(ctk.CTkFrame):
         self.update_status_var.set(text)
 
     def set_update_available(self, release):
+        available = release is not None
         self.install_update_button.configure(
-            state="normal" if release is not None else "disabled"
+            state="normal" if available else "disabled",
+            **button_style("primary" if available else "primary_disabled"),
         )
-        if release is not None:
-            self.update_badge.place(relx=1.0, x=-14, y=14, anchor="ne")
+        if available:
+            tag = release.tag.lstrip("vV")
+            self.update_version.configure(text=f"v{tag} hazır")
+            self.update_card.pack(
+                before=self.sidebar_version, side="bottom", fill="x", padx=10, pady=(0, 10)
+            )
         else:
-            self.update_badge.place_forget()
+            self.update_card.pack_forget()
 
     def show_page(self, page_name):
         if page_name not in self.pages:
@@ -839,13 +953,15 @@ class MainWindow(ctk.CTkFrame):
         self.pages[page_name].pack(fill="both", expand=True)
         self.current_page = page_name
 
-        if page_name == "events":
+        if page_name == "home":
+            self._refresh_last_alarm()
+        elif page_name == "events":
             self.refresh_events()
         elif page_name == "photos":
             self.refresh_photos()
 
         titles = {
-            "home": ("Ana Sayfa", "Bilgisayarınızın güvenlik kontrol merkezi"),
+            "home": ("Ana Sayfa", ""),
             "events": ("Olay Geçmişi", "Kaydedilen güvenlik ve alarm olayları"),
             "photos": ("Fotoğraflar", "Alarm anında çekilen kamera fotoğrafları"),
             "whatsnew": ("Yenilikler", f"SentinelGuard v{APP_VERSION} ile gelenler"),
@@ -854,9 +970,14 @@ class MainWindow(ctk.CTkFrame):
         title, subtitle = titles[page_name]
         self.page_title.configure(text=title)
         self.page_subtitle.configure(text=subtitle)
+        if subtitle:
+            self.page_subtitle.pack(anchor="w", pady=(0, 18))
+        else:
+            self.page_subtitle.pack_forget()
 
         for name, button in self.nav_buttons.items():
             button.configure(
-                fg_color=ACTIVE_NAV if name == page_name else "transparent",
+                fg_color=LAYER_3 if name == page_name else "transparent",
                 text_color=TEXT if name == page_name else MUTED,
+                font=font(14, "semibold" if name == page_name else "normal"),
             )

@@ -2,16 +2,9 @@
 import customtkinter as ctk
 
 from sentinelguard.core.pin_manager import check_pin_strength
+from sentinelguard.ui.theme import entry as pin_field
 from sentinelguard.ui.theme import (
-    BACKGROUND,
-    CARD,
-    BORDER,
-    PRIMARY,
-    PRIMARY_HOVER,
-    TEXT,
-    MUTED,
-    DANGER,
-    center_window
+    CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
 
 
@@ -29,7 +22,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
         self.withdraw()
         self.title("SentinelGuard | PIN Kurulumu")
-        self.configure(fg_color=BACKGROUND)
+        self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
 
         self.protocol(
@@ -42,7 +35,7 @@ class PinSetupWindow(ctk.CTkToplevel):
         panel = ctk.CTkFrame(
             self,
             fg_color=CARD,
-            corner_radius=18,
+            corner_radius=10,
             border_width=1,
             border_color=BORDER
         )
@@ -57,21 +50,15 @@ class PinSetupWindow(ctk.CTkToplevel):
         # BASLIK
         ctk.CTkLabel(
             panel,
-            text="◈  SentinelGuard",
-            font=ctk.CTkFont(
-                size=25,
-                weight="bold"
-            ),
+            text="SentinelGuard",
+            font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(28, 8))
 
         ctk.CTkLabel(
             panel,
             text="Güvenlik PIN'inizi oluşturun",
-            font=ctk.CTkFont(
-                size=17,
-                weight="bold"
-            ),
+            font=font(15, "semibold"),
             text_color=TEXT
         ).pack(pady=(8, 6))
 
@@ -91,14 +78,12 @@ class PinSetupWindow(ctk.CTkToplevel):
         )
         pin_row.pack(pady=8)
 
-        self.pin_entry = ctk.CTkEntry(
+        self.pin_entry = pin_field(
             pin_row,
             width=270,
             height=44,
             placeholder_text="Yeni PIN",
             show="*",
-            corner_radius=9,
-            border_color=BORDER
         )
 
         self.pin_entry.pack(
@@ -111,8 +96,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             text="Göster",
             width=72,
             height=44,
-            fg_color=BACKGROUND,
-            hover_color=BORDER,
+            **button_style(),
             command=self.toggle_pin_visibility
         )
 
@@ -128,14 +112,12 @@ class PinSetupWindow(ctk.CTkToplevel):
         )
         confirm_row.pack(pady=8)
 
-        self.confirm_entry = ctk.CTkEntry(
+        self.confirm_entry = pin_field(
             confirm_row,
             width=270,
             height=44,
             placeholder_text="PIN'i tekrar girin",
             show="*",
-            corner_radius=9,
-            border_color=BORDER
         )
 
         self.confirm_entry.pack(
@@ -148,8 +130,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             text="Göster",
             width=72,
             height=44,
-            fg_color=BACKGROUND,
-            hover_color=BORDER,
+            **button_style(),
             command=self.toggle_confirm_visibility
         )
 
@@ -176,9 +157,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             text="PIN Oluştur",
             width=350,
             height=44,
-            corner_radius=9,
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
+            **button_style("primary"),
             command=self.submit
         ).pack(pady=(6, 12))
 

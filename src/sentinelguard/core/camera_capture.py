@@ -12,10 +12,10 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
-import shutil
-import tempfile
 import threading
 import time
+
+from sentinelguard.core import settings_store
 
 MAX_PHOTOS = 5
 CAPTURE_ATTEMPTS = 3
@@ -30,10 +30,7 @@ PRIVACY_HINT = (
 
 
 def _local_base() -> Path:
-    base = os.environ.get("LOCALAPPDATA")
-    if base is None:
-        return Path.home() / "AppData" / "Local" / "SentinelGuard"
-    return Path(base) / "SentinelGuard"
+    return settings_store.local_base()
 
 
 def default_captures_dir() -> Path:
@@ -41,41 +38,14 @@ def default_captures_dir() -> Path:
 
 
 def default_settings_path() -> Path:
-    return _local_base() / "settings.json"
+    return settings_store.default_settings_path()
 
 
 # --- Ayar: settings.json icindeki "camera.enabled" (varsayilan: KAPALI) ---
 
 
-def _load_settings(settings_path: Path) -> tuple[dict, bool]:
-    """(ayarlar, bozuk_mu). Dosya yoksa bozuk sayilmaz."""
-    try:
-        with open(settings_path, "r", encoding="utf-8") as file:
-            data = json.load(file)
-    except FileNotFoundError:
-        return {}, False
-    except (OSError, ValueError, UnicodeError):
-        return {}, True
-    if not isinstance(data, dict):
-        return {}, True
-    return data, False
-
-
 def _read_settings(settings_path: Path) -> dict:
-    return _load_settings(Path(settings_path))[0]
-
-
-def _backup_corrupt(path: Path) -> None:
-    """Bozuk settings.json'u yazimdan once yanina .bak olarak kopyalar."""
-    backup = path.with_name(path.name + ".bak")
-    if backup.exists():
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = path.with_name(f"{path.name}.{stamp}.bak")
-        counter = 1
-        while backup.exists():
-            backup = path.with_name(f"{path.name}.{stamp}-{counter}.bak")
-            counter += 1
-    shutil.copy2(path, backup)
+    return settings_store.read(Path(settings_path))[0]
 
 
 def load_camera_enabled(settings_path: str | Path | None = None) -> bool:
@@ -91,25 +61,13 @@ def save_setting(
 ) -> None:
     """settings.json icinde section.key degerini atomik yazar, digerlerini korur."""
     path = Path(settings_path) if settings_path else default_settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
 
-    settings, corrupt = _load_settings(path)
-    if corrupt:
-        _backup_corrupt(path)
-    if not isinstance(settings.get(section), dict):
-        settings[section] = {}
-    settings[section][key] = value
+    def change(settings: dict) -> None:
+        if not isinstance(settings.get(section), dict):
+            settings[section] = {}
+        settings[section][key] = value
 
-    fd, temp_path = tempfile.mkstemp(
-        prefix=".settings-", suffix=".tmp", dir=path.parent
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(settings, file, indent=4)
-        os.replace(temp_path, path)
-    finally:
-        if os.path.exists(temp_path):
-            os.unlink(temp_path)
+    settings_store.update(path, change)
 
 
 def save_camera_enabled(

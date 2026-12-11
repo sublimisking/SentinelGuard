@@ -5,6 +5,9 @@ from pathlib import Path
 from pycaw.pycaw import AudioUtilities
 from pycaw.constants import EDataFlow, DEVICE_STATE, ERole
 
+from sentinelguard.core import settings_store
+from sentinelguard.core.settings_store import default_settings_path
+
 
 class AudioManager:
 
@@ -16,9 +19,7 @@ class AudioManager:
 
     def __init__(self):
         self.settings_path = (
-            Path(os.environ["LOCALAPPDATA"])
-            / "SentinelGuard"
-            / "settings.json"
+            default_settings_path()
         )
 
         # Alarmdan onceki ses cikislarini saklayacak.
@@ -82,22 +83,12 @@ class AudioManager:
         if not any(device.id == device_id for device in devices):
             raise ValueError("Secilen ses cihazi bulunamadi.")
 
-        self.settings_path.parent.mkdir(
-            parents=True,
-            exist_ok=True
-        )
+        def change(settings):
+            if not isinstance(settings.get("audio"), dict):
+                settings["audio"] = {}
+            settings["audio"]["speaker_device_id"] = device_id
 
-        settings = self._read_settings()
-
-        if not isinstance(settings.get("audio"), dict):
-            settings["audio"] = {}
-
-        settings["audio"]["speaker_device_id"] = device_id
-
-        with open(
-            self.settings_path, "w", encoding="utf-8"
-        ) as file:
-            json.dump(settings, file, indent=4)
+        settings_store.update(self.settings_path, change)
 
         print("Hoparlor secimi basariyla kaydedildi.")
 

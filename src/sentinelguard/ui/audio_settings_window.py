@@ -1,6 +1,7 @@
 
 import customtkinter as ctk
 
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
@@ -15,6 +16,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         required=False
     ):
         super().__init__(parent)
+        apply_window_icon(self)
 
         self.withdraw()
 

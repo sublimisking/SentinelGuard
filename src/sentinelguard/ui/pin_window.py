@@ -4,6 +4,7 @@ import customtkinter as ctk
 
 from sentinelguard.core.pin_manager import PinStorageError
 from sentinelguard.ui.theme import entry as pin_field
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, LAYER_1, font, button_style,
 )
@@ -56,6 +57,7 @@ class PinWindow:
 
         self.window = ctk.CTkToplevel(root)
         self.window.withdraw()
+        apply_window_icon(self.window)
 
         self.window.title("SentinelGuard | Güvenlik")
         self.window.configure(fg_color=LAYER_1)

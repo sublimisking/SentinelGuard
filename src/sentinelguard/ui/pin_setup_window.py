@@ -3,6 +3,7 @@ import customtkinter as ctk
 
 from sentinelguard.core.pin_manager import check_pin_strength
 from sentinelguard.ui.theme import entry as pin_field
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
@@ -12,6 +13,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
     def __init__(self, parent, pin_manager):
         super().__init__(parent)
+        apply_window_icon(self)
 
         self.pin_manager = pin_manager
         self.created = False

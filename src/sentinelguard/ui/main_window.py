@@ -16,6 +16,7 @@ import customtkinter as ctk
 from sentinelguard.core.camera_capture import make_png_base64
 from sentinelguard.updates.version_manager import APP_VERSION
 
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER, TEXT, MUTED, LAYER_1, LAYER_2,
     LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style, asset_path,
@@ -539,6 +540,7 @@ class MainWindow(ctk.CTkFrame):
             return
         window = ctk.CTkToplevel(self)
         window.title("Alarm Fotoğrafı")
+        apply_window_icon(window)
         window.configure(fg_color=LAYER_1)
         image = tk.PhotoImage(data=encoded)
         label = tk.Label(window, image=image, bd=0)

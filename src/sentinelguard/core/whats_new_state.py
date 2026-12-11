@@ -7,10 +7,9 @@ asla uzerine yazilmaz (diger ayarlar silinmesin).
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from pathlib import Path
 
+from sentinelguard.core import settings_store
 from sentinelguard.core.camera_capture import default_settings_path
 
 SECTION = "ui"
@@ -55,28 +54,14 @@ def save_last_seen_version(
 ) -> bool:
     """Diger anahtarlari korur; okunamayan/bozuk dosyaya yazmaz. Basariyi dondurur."""
     path = _path(settings_path)
-    tmp_name = None
     try:
-        settings = _read_strict(path)
-        if not isinstance(settings.get(SECTION), dict):
-            settings[SECTION] = {}
-        settings[SECTION][KEY] = version
+        def change(settings):
+            if not isinstance(settings.get(SECTION), dict):
+                settings[SECTION] = {}
+            settings[SECTION][KEY] = version
 
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(
-            dir=path.parent, prefix=path.name + ".", suffix=".tmp"
-        )
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(settings, file, indent=4)
-        os.replace(tmp_name, path)
-        tmp_name = None
+        settings_store.update(path, change, refuse_corrupt=True)
         return True
     except (OSError, ValueError, UnicodeError, TypeError) as error:
         print(f"Son görülen sürüm kaydedilemedi: {error}")
         return False
-    finally:
-        if tmp_name:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass

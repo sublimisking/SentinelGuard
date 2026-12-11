@@ -1,5 +1,6 @@
 """Alarm nedenlerine atanan yerel PCM WAV dosyaları."""
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 import wave
@@ -89,9 +90,25 @@ def set_sound(settings_path, group, source):
             else:
                 current.pop(group, None)
 
+        backup = None
         if staged:
+            if dest.exists():
+                backup = dest.with_name(dest.name + ".undo")
+                shutil.copy2(dest, backup)
             staged.replace(dest)
-        settings_store.update(settings_path, change)
+        try:
+            settings_store.update(settings_path, change)
+        except Exception:
+            if staged:
+                if backup is not None:
+                    backup.replace(dest)
+                    backup = None
+                else:
+                    dest.unlink(missing_ok=True)
+            raise
+        finally:
+            if backup is not None:
+                backup.unlink(missing_ok=True)
         if source is None:
             dest.unlink(missing_ok=True)
     finally:

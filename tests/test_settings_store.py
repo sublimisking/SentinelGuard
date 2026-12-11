@@ -96,3 +96,42 @@ def test_concurrent_updates_do_not_lose_keys(tmp_path):
 def test_default_path_without_localappdata(monkeypatch):
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     assert settings_store.default_settings_path().name == "settings.json"
+
+
+def test_alarm_sound_rolled_back_when_settings_write_fails(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    old = tmp_path / "old.wav"
+    _wav(old)
+    alarm_sounds.set_sound(path, "usb", old)
+    dest = tmp_path / "sounds" / "usb.wav"
+    path.write_text('{"alarm_sounds": {}}')
+    original = dest.read_bytes()
+    new = tmp_path / "new.wav"
+    with wave.open(str(new), "wb") as f:
+        f.setparams((1, 1, 16000, 0, "NONE", ""))
+        f.writeframes(bytes(301))
+
+    def boom(*a, **k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(settings_store, "update", boom)
+    with pytest.raises(OSError):
+        alarm_sounds.set_sound(path, "usb", new)
+    assert dest.read_bytes() == original
+    assert not list((tmp_path / "sounds").glob("*.undo"))
+
+    dest.unlink()
+    with pytest.raises(OSError):
+        alarm_sounds.set_sound(path, "usb", new)
+    assert not dest.exists()
+
+
+def test_whats_new_uses_shared_store_and_keeps_keys(tmp_path):
+    from sentinelguard.core.whats_new_state import save_last_seen_version
+
+    path = tmp_path / "settings.json"
+    path.write_text('{"camera": {"enabled": true}}')
+    assert save_last_seen_version("1.0", path) is True
+    data = json.loads(path.read_text())
+    assert data["camera"] == {"enabled": True}
+    assert data["ui"]["last_seen_version"] == "1.0"

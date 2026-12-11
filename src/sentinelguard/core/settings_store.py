@@ -58,17 +58,20 @@ def backup_corrupt(path: Path) -> Path:
     return backup
 
 
-def update(path: str | Path, fn) -> dict:
+def update(path: str | Path, fn, refuse_corrupt: bool = False) -> dict:
     """Kilit altinda okur, fn(settings) ile degistirir, atomik yazar.
 
     Dosya bozuksa yazmadan once .bak yedegi alinir. fn sozlugu yerinde
-    degistirmeli (ya da yeni sozluk dondurebilir).
+    degistirmeli (ya da yeni sozluk dondurebilir). refuse_corrupt=True ise
+    bozuk dosyada ValueError firlatir ve hicbir sey yazmaz.
     """
     path = Path(path)
     with _lock_for(path):
         path.parent.mkdir(parents=True, exist_ok=True)
         settings, corrupt = read(path)
         if corrupt:
+            if refuse_corrupt:
+                raise ValueError("settings.json bozuk; yazilmadi")
             backup_corrupt(path)
         result = fn(settings)
         if isinstance(result, dict):

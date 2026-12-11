@@ -22,7 +22,7 @@ def _motion_section(settings_path: str | Path | None) -> dict:
 
 def load_motion_enabled(settings_path: str | Path | None = None) -> bool:
     enabled = _motion_section(settings_path).get("enabled")
-    return enabled if isinstance(enabled, bool) else True
+    return enabled if isinstance(enabled, bool) else False
 
 
 def save_motion_enabled(

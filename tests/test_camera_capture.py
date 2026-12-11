@@ -1,5 +1,6 @@
 """Gercek kamera olmadan alarm fotografi davranisi."""
 
+from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
 import sys
@@ -185,18 +186,68 @@ def test_save_frame_write_failure_reports_error(tmp_path, fake_cv2):
     assert "diske yazılamadı" in result["error"]
 
 
-def test_camera_setting_defaults_on_and_keeps_other_keys(tmp_path):
+def test_camera_setting_defaults_off_and_keeps_other_keys(tmp_path):
     settings = tmp_path / "settings.json"
-    assert load_camera_enabled(settings) is True
+    assert load_camera_enabled(settings) is False
 
     settings.write_text('{"audio": {"speaker_device_id": "abc"}}')
+    assert load_camera_enabled(settings) is False
     save_camera_enabled(False, settings)
 
     assert load_camera_enabled(settings) is False
     assert '"speaker_device_id": "abc"' in settings.read_text()
 
-    settings.write_text("bozuk json")
+
+def test_explicit_true_is_kept(tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"camera": {"enabled": true}}')
     assert load_camera_enabled(settings) is True
+    save_camera_enabled(True, settings)
+    assert load_camera_enabled(settings) is True
+
+
+def test_corrupt_settings_camera_off_and_backup_before_write(tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text("bozuk json")
+    assert load_camera_enabled(settings) is False
+    assert not (tmp_path / "settings.json.bak").exists()
+
+    save_camera_enabled(True, settings)
+    assert (tmp_path / "settings.json.bak").read_text() == "bozuk json"
+    assert load_camera_enabled(settings) is True
+
+    settings.write_text("[1, 2]")
+    save_camera_enabled(False, settings)
+    assert (tmp_path / "settings.json.bak").read_text() == "bozuk json"
+    others = [p for p in tmp_path.glob("settings.json.*.bak")]
+    assert len(others) == 1 and others[0].read_text() == "[1, 2]"
+
+
+def test_save_setting_is_atomic(tmp_path, monkeypatch):
+    import os as os_module
+
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"camera": {"enabled": true}}')
+    calls = []
+    real_replace = os_module.replace
+
+    def spy(src, dst):
+        calls.append((Path(src).parent, Path(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os_module, "replace", spy)
+    save_camera_enabled(False, settings)
+    assert calls == [(tmp_path, settings)]
+    assert list(tmp_path.glob("*.tmp")) == []
+
+    def boom(src, dst):
+        raise OSError("disk")
+
+    monkeypatch.setattr(os_module, "replace", boom)
+    with pytest.raises(OSError):
+        save_camera_enabled(True, settings)
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert load_camera_enabled(settings) is False
 
 
 def test_event_store_migrates_old_database(tmp_path):

@@ -14,7 +14,7 @@ from sentinelguard.core.motion_settings import (
 
 def test_defaults_when_file_missing(tmp_path):
     path = tmp_path / "settings.json"
-    assert load_motion_enabled(path) is True
+    assert load_motion_enabled(path) is False
     assert load_motion_sensitivity(path) == "medium"
 
 
@@ -39,7 +39,7 @@ def test_unknown_sensitivity_in_file_falls_back_to_medium(tmp_path):
 def test_corrupt_json_falls_back_to_defaults(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text("{not json")
-    assert load_motion_enabled(path) is True
+    assert load_motion_enabled(path) is False
     assert load_motion_sensitivity(path) == "medium"
 
 

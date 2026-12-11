@@ -1,10 +1,11 @@
 """Alarm nedenlerine atanan yerel PCM WAV dosyaları."""
-import json
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 import wave
 
+from . import settings_store
 from .camera_capture import _read_settings
 
 GROUPS = {
@@ -58,14 +59,11 @@ def set_sound(settings_path, group, source):
         raise ValueError("Bilinmeyen alarm grubu.")
     settings_path = Path(settings_path)
     dest = settings_path.parent / "sounds" / f"{group}.wav"
-    settings = _read_settings(settings_path)
-    sounds = settings.get("alarm_sounds")
+    sounds = _read_settings(settings_path).get("alarm_sounds")
     if not isinstance(sounds, dict):
         sounds = {}
-    settings["alarm_sounds"] = sounds
     dest.parent.mkdir(parents=True, exist_ok=True)
     staged = None
-    config = None
     try:
         if source is not None:
             try:
@@ -82,18 +80,38 @@ def set_sound(settings_path, group, source):
             if sounds.get(group) == dest.name:
                 staged.replace(dest)
                 return
-            sounds[group] = dest.name
-        else:
-            sounds.pop(group, None)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=settings_path.parent, delete=False) as file:
-            config = Path(file.name)
-            json.dump(settings, file, indent=4)
+
+        def change(settings):
+            current = settings.get("alarm_sounds")
+            if not isinstance(current, dict):
+                current = settings["alarm_sounds"] = {}
+            if source is not None:
+                current[group] = dest.name
+            else:
+                current.pop(group, None)
+
+        backup = None
         if staged:
+            if dest.exists():
+                backup = dest.with_name(dest.name + ".undo")
+                shutil.copy2(dest, backup)
             staged.replace(dest)
-        config.replace(settings_path)
+        try:
+            settings_store.update(settings_path, change)
+        except Exception:
+            if staged:
+                if backup is not None:
+                    backup.replace(dest)
+                    backup = None
+                else:
+                    dest.unlink(missing_ok=True)
+            raise
+        finally:
+            if backup is not None:
+                backup.unlink(missing_ok=True)
         if source is None:
             dest.unlink(missing_ok=True)
     finally:
-        for path in (staged, config):
+        for path in (staged,):
             if path:
                 path.unlink(missing_ok=True)

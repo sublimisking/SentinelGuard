@@ -181,3 +181,70 @@ def test_all_valid_events_types(event_type):
     else:
         # Diger olaylar aninda alarm baslatir.
         assert alarm.start_count == 1
+
+def _armed(clock=None):
+    fake = FakeAlarmManager()
+    security = SecurityManager(fake, clock=clock)
+    security.arm()
+    return security, fake
+
+
+def test_alarm_cause_keeps_first_trigger():
+    security, fake = _armed()
+    assert security.alarm_cause is None
+    security.handle_event("USB_CONNECTED")
+    security.handle_event("MOTION_DETECTED")
+    assert security.alarm_cause == "USB_CONNECTED"
+
+
+def test_alarm_cause_reset_by_arm_and_disarm():
+    security, _ = _armed()
+    security.handle_event("MOTION_DETECTED")
+    security.disarm()
+    assert security.alarm_cause is None
+    security.arm()
+    assert security.alarm_cause is None
+    security.handle_event("CAMERA_OBSTRUCTED")
+    assert security.alarm_cause == "CAMERA_OBSTRUCTED"
+
+
+def test_input_ignored_while_siren_active():
+    now = [0.0]
+    security, fake = _armed(lambda: now[0])
+    security.handle_event("MOTION_DETECTED")
+    assert security.handle_event("INPUT_DETECTED") is False
+    assert security.pin_deadline is None
+    now[0] = 100.0
+    assert security.check_pin_timeout() is False
+    assert security.alarm_cause == "MOTION_DETECTED"
+    assert fake.start_count == 1
+
+
+def test_pin_timeout_ignored_when_siren_started_after_input():
+    now = [0.0]
+    security, fake = _armed(lambda: now[0])
+    assert security.handle_event("INPUT_DETECTED") is True
+    security.handle_event("USB_DISCONNECTED")
+    now[0] = 100.0
+    assert security.check_pin_timeout() is False
+    assert security.alarm_cause == "USB_DISCONNECTED"
+    assert fake.start_count == 1
+
+
+def test_input_then_pin_timeout_flow_unchanged():
+    now = [0.0]
+    security, fake = _armed(lambda: now[0])
+    assert security.handle_event("INPUT_DETECTED") is True
+    assert security.alarm_cause is None
+    assert security.check_pin_timeout() is False
+    now[0] = 10.0
+    assert security.check_pin_timeout() is True
+    assert security.alarm_cause == "PIN_TIMEOUT"
+    assert fake.start_count == 1
+
+
+def test_fault_alarm_sets_cause_once():
+    security, fake = _armed()
+    security.start_fault_alarm("ALL_SENSORS_FAILED")
+    security.handle_event("USB_CONNECTED")
+    assert security.alarm_cause == "ALL_SENSORS_FAILED"

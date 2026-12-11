@@ -34,6 +34,21 @@ class SecurityManager:
         self.pin_timeout_triggered = False
         self.failed_pin_attempts = 0
         self.lockout_until = None
+        self._alarm_cause = None
+
+    @property
+    def alarm_cause(self):
+        """Oturumda sireni ilk baslatan neden (olay tipi); siren yoksa None."""
+        return self._alarm_cause
+
+    def _start_alarm(self, cause: str):
+        self.alarm_manager.start_alarm()
+        if self._alarm_cause is None:
+            self._alarm_cause = cause
+
+    def start_fault_alarm(self, cause: str):
+        """Sensor/izleme arizasi icin sireni tek noktadan baslatir."""
+        self._start_alarm(cause)
 
     def lockout_remaining(self) -> float:
         """Yanlis denemeler yuzunden kalan bekleme suresi (saniye)."""
@@ -63,6 +78,7 @@ class SecurityManager:
         self.is_armed = True
         self.pin_deadline = None
         self.pin_timeout_triggered = False
+        self._alarm_cause = None
         self._reset_pin_attempts()
 
         print("SentinelGuard koruma modu aktif.")
@@ -75,6 +91,7 @@ class SecurityManager:
         self.is_armed = False
         self.pin_deadline = None
         self.pin_timeout_triggered = False
+        self._alarm_cause = None
         self._reset_pin_attempts()
 
         self.alarm_manager.stop_alarm()
@@ -93,6 +110,10 @@ class SecurityManager:
         # Klavye/fare icin PIN suresi baslat.
         if event_type == "INPUT_DETECTED":
 
+            # Siren zaten caliyorsa yeni bir mudahale sayilmaz.
+            if self._alarm_cause is not None:
+                return False
+
             if self.pin_deadline is not None:
                 return False
 
@@ -104,7 +125,7 @@ class SecurityManager:
             return True
 
         # Diger guvenlik olaylari aninda alarm verir.
-        self.alarm_manager.start_alarm()
+        self._start_alarm(event_type)
         return True
 
     def check_pin_timeout(self) -> bool:
@@ -118,11 +139,15 @@ class SecurityManager:
         if self.pin_timeout_triggered:
             return False
 
+        # Siren baska bir nedenle caliyorsa sure dolumu yeni olay degildir.
+        if self._alarm_cause is not None:
+            return False
+
         if self.clock() < self.pin_deadline:
             return False
 
         self.pin_timeout_triggered = True
-        self.alarm_manager.start_alarm()
+        self._start_alarm("PIN_TIMEOUT")
 
         print("PIN suresi doldu!")
         return True

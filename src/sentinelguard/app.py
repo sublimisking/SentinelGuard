@@ -48,6 +48,18 @@ from sentinelguard.updates.version_manager import APP_VERSION
 # Olay geçmişi sayfasında gösterilen olay sayısı.
 RECENT_EVENT_LIMIT = 10
 SENSOR_NAMES = {"power": "Güç", "usb": "USB", "input": "Giriş", "motion": "Kamera"}
+ALARM_CAUSE_NAMES = {
+    "POWER_DISCONNECTED": "şarj adaptörü çıkarıldı",
+    "USB_CONNECTED": "USB cihazı bağlandı",
+    "USB_DISCONNECTED": "USB cihazı çıkarıldı",
+    "INPUT_DETECTED": "klavye veya fare müdahalesi",
+    "MOTION_DETECTED": "cihaz hareketi",
+    "CAMERA_OBSTRUCTED": "kamera kapatıldı",
+    "PERSON_DETECTED": "kişi algılandı",
+    "PIN_TIMEOUT": "PIN süresi doldu",
+    "ALL_SENSORS_FAILED": "tüm sensörler kapandı",
+    "MONITOR_ERROR": "sensör izleme hatası",
+}
 WATCHING = {"active", "preparing"}
 HEALTH_LABELS = {
     "active": "✓", "preparing": "⏳ (hazırlanıyor)", "failed": "✗ (hata)",
@@ -353,14 +365,18 @@ class SentinelGuardApp:
             except Exception as error:
                 print(f"PIN kaydı serbest bırakılamadı: {error}")
 
-    def _record_alarm_start(self, trigger=None):
+    def _record_alarm_start(self, trigger=None, cause=None):
         if getattr(self, "_alarm_logged", False):
             return
+        cause = cause if cause is not None else trigger
         alarm_manager = getattr(self, "alarm_manager", None)
         if alarm_manager is not None and getattr(alarm_manager, "alarm_active", False):
             self._alarm_logged = True
             self._alarm_trigger = trigger
-            self._log_event("ALARM_STARTED", "alarm", "Siren başlatıldı")
+            message = "Siren başlatıldı"
+            if cause is not None:
+                message += f": {ALARM_CAUSE_NAMES.get(cause, cause)}"
+            self._log_event("ALARM_STARTED", "alarm", message)
             self._start_photo_capture()
 
     def _on_security_event(self, event_type):
@@ -638,7 +654,7 @@ class SentinelGuardApp:
         self.monitor_fault = True
         print(f"SentinelGuard izleme hatası: {error}")
         self._log_event("MONITOR_ERROR", "system", "Sensör izleme hatası")
-        self._start_fault_alarm()
+        self._start_fault_alarm("MONITOR_ERROR")
 
     def _poll_sensor(self, name):
         if name == "usb":
@@ -659,10 +675,10 @@ class SentinelGuardApp:
                 self.sensor_health[name] = "active"
                 self.status_var.set("Koruma aktif. Kaldırma alarmı hazır.")
 
-    def _start_fault_alarm(self):
+    def _start_fault_alarm(self, cause):
         try:
-            self.alarm_manager.start_alarm()
-            self._record_alarm_start()
+            self.security_manager.start_fault_alarm(cause)
+            self._record_alarm_start(cause=cause)
         except Exception as error:
             self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
             print(f"Alarm başlatma hatası: {error}")
@@ -716,11 +732,11 @@ class SentinelGuardApp:
                 ):
                     self._all_failed_logged = True
                     self._log_event("ALL_SENSORS_FAILED", "alarm", "Tüm etkin sensörler kapandı")
-                    self._start_fault_alarm()
+                    self._start_fault_alarm("ALL_SENSORS_FAILED")
                 try:
                     if self.security_manager.check_pin_timeout():
                         self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
-                        self._record_alarm_start("INPUT_DETECTED")
+                        self._record_alarm_start("INPUT_DETECTED", "PIN_TIMEOUT")
                 except Exception as error:
                     self._handle_delivery_failure(error)
             window = getattr(self, "main_window", None)

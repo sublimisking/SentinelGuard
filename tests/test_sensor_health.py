@@ -54,7 +54,7 @@ def test_last_enabled_sensor_failure_starts_alarm_once(app, dialog):
     app.tick()
     assert codes(app).count("ALL_SENSORS_FAILED") == 1
     assert codes(app).count("ALARM_STARTED") == 1
-    app.alarm_manager.start_alarm.assert_called_once()
+    app.security_manager.start_fault_alarm.assert_called_once_with("ALL_SENSORS_FAILED")
     app.show_pin_window.assert_called_once()
 
 
@@ -65,7 +65,7 @@ def test_pin_timeout_exception_remains_fail_closed(app):
     app.tick()
     assert app.monitor_fault
     assert codes(app).count("MONITOR_ERROR") == 1
-    app.alarm_manager.start_alarm.assert_called_once()
+    app.security_manager.start_fault_alarm.assert_called_once()
     app.show_pin_window.assert_called_once()
 
 
@@ -238,7 +238,7 @@ def test_router_exception_starts_siren_and_keeps_sensor_active(app):
     assert "SENSOR_FAILED" not in codes(app)
     assert codes(app).count("MONITOR_ERROR") == 1
     assert codes(app).count("ALARM_STARTED") == 1
-    app.alarm_manager.start_alarm.assert_called_once()
+    app.security_manager.start_fault_alarm.assert_called_once()
     app.show_pin_window.assert_called_once()
     app.input_monitor.stop_session.assert_not_called()
 
@@ -339,7 +339,7 @@ def test_pin_window_exception_keeps_siren_and_record(app):
     app.tick()
     codes_ = codes(app)
     assert "MONITOR_ERROR" in codes_ and "ALARM_STARTED" in codes_
-    app.alarm_manager.start_alarm.assert_called_once()
+    app.security_manager.start_fault_alarm.assert_called_once()
     app.motion_monitor.check_motion.assert_called_once()
 
 
@@ -411,3 +411,10 @@ def test_disarm_survives_summary_destroy_error(app, dialog):
     app.on_disarmed()
     assert app.summary_window is None
     assert "DISARMED" in codes(app)
+
+
+def test_alarm_started_message_names_first_cause(app):
+    app._record_alarm_start("INPUT_DETECTED", "PIN_TIMEOUT")
+    started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
+    assert len(started) == 1
+    assert "PIN süresi doldu" in started[0].message

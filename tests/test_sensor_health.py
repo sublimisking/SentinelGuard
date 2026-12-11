@@ -427,32 +427,106 @@ def test_alarm_started_message_uses_first_cause_not_latest(app):
     assert "USB cihazı bağlandı" in started[0].message
 
 
-def test_dead_siren_retry_is_rate_limited_and_failure_logged_once(app):
+class DyingSiren:
+    """start_alarm basarili doner ama ses thread'i hemen olur."""
+
+    def __init__(self):
+        self.alarm_active = False
+        self.start_count = 0
+        self.issues = []
+        self.raise_on_start = False
+
+    def start_alarm(self):
+        self.start_count += 1
+        if self.raise_on_start:
+            raise RuntimeError("ses yok")
+        self.alarm_active = False
+        self.issues.append(("ALARM_FAILED", "Ses calinamadi"))
+        self.issues.append(("ALARM_DEGRADED", "Ses yolu"))
+
+    def stop_alarm(self):
+        self.alarm_active = False
+
+    def drain_issues(self):
+        issues, self.issues = self.issues, []
+        return issues
+
+
+@pytest.fixture
+def siren_app(app):
+    from sentinelguard.core.security_manager import SecurityManager
     now = [100.0]
+    fake = DyingSiren()
+    app.alarm_manager = fake
     app._retry_clock = lambda: now[0]
-    app.activate_protection()
-    app.security_manager.retry_alarm.side_effect = RuntimeError("ses yok")
-    for _ in range(3):
+    app.security_manager = SecurityManager(fake)
+    app.security_manager.arm()
+    app.security_manager.handle_event("USB_CONNECTED")
+    app._alarm_logged = False
+    app._record_alarm_start("USB_CONNECTED")
+    return app, fake, now
+
+
+def _run(app, now, seconds):
+    for _ in range(int(seconds / 0.05)):
+        now[0] += 0.05
         app.tick()
-    assert codes(app).count("ALARM_FAILED") == 1
-    assert app.security_manager.retry_alarm.call_count == 1
-    now[0] += 2.0
-    app.tick()
-    assert app.security_manager.retry_alarm.call_count == 2
-    assert codes(app).count("ALARM_FAILED") == 1
 
 
-def test_alarm_failed_logged_again_after_recovery(app):
+def test_instantly_dying_siren_is_rate_limited_and_logged_once(siren_app):
+    app, fake, now = siren_app
+    _run(app, now, 10)
+    assert fake.start_count - 1 <= 5
+    codes_ = codes(app)
+    assert codes_.count("ALARM_FAILED") == 1
+    assert codes_.count("ALARM_DEGRADED") == 1
+
+
+def test_single_alarm_started_with_first_cause(siren_app):
+    app, fake, now = siren_app
+    fake.alarm_active = True
+    app._alarm_logged = False
+    app._record_alarm_start("USB_CONNECTED")
+    _run(app, now, 1)
+    app._record_alarm_start("MOTION_DETECTED")
+    started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
+    assert len(started) == 1 and "USB" in started[0].message
+
+
+def test_retry_exception_logged_once_and_rate_limited(app):
     now = [100.0]
     app._retry_clock = lambda: now[0]
     app.activate_protection()
-    retry = app.security_manager.retry_alarm
-    retry.side_effect = RuntimeError("ses yok")
-    app.tick()
-    retry.side_effect = None
-    now[0] += 2.0
-    app.tick()
-    retry.side_effect = RuntimeError("yine yok")
-    now[0] += 2.0
-    app.tick()
-    assert codes(app).count("ALARM_FAILED") == 2
+    app.alarm_manager.alarm_active = False
+    app.security_manager.retry_alarm.side_effect = RuntimeError("ses yok")
+    _run(app, now, 10)
+    assert app.security_manager.retry_alarm.call_count <= 5
+    assert codes(app).count("ALARM_FAILED") == 1
+
+
+def test_flag_reset_only_after_stable_recovery(siren_app):
+    app, fake, now = siren_app
+    fake.raise_on_start = True
+    _run(app, now, 3)
+    assert app._alarm_failed_logged is True
+    fake.raise_on_start = False
+    fake.alarm_active = True
+    _run(app, now, 1.0)   # kisa toparlanma
+    assert app._alarm_failed_logged is True
+    fake.alarm_active = False
+    _run(app, now, 0.1)
+    fake.alarm_active = True
+    _run(app, now, 2.2)   # kararli toparlanma
+    assert app._alarm_failed_logged is False
+    assert app._logged_issue_codes == set()
+
+
+def test_disarm_resets_alarm_failure_state(siren_app):
+    app, fake, now = siren_app
+    fake.raise_on_start = True
+    _run(app, now, 3)
+    assert app._alarm_failed_logged is True
+    app.on_disarmed()
+    assert app._alarm_failed_logged is False
+    assert app._logged_issue_codes == set()
+    assert app._siren_retry_at is None

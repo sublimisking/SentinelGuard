@@ -688,22 +688,38 @@ class SentinelGuardApp:
 
     def _retry_siren(self):
         clock = getattr(self, "_retry_clock", time.monotonic)
-        if clock() < getattr(self, "_siren_retry_at", 0.0):
+        now = clock()
+        window = self.SIREN_RETRY_SECONDS
+        # Kararli toparlanma: siren en az `window` sn kesintisiz aktif.
+        if getattr(getattr(self, "alarm_manager", None), "alarm_active", False):
+            since = getattr(self, "_siren_ok_since", None)
+            if since is None:
+                self._siren_ok_since = now
+            elif now - since >= window:
+                self._alarm_failed_logged = False
+                self._logged_issue_codes = set()
+        else:
+            self._siren_ok_since = None
+        retry_at = getattr(self, "_siren_retry_at", None)
+        if retry_at is None:
+            # Ilk baslatma denemesi az once yapildi; hemen tekrar deneme.
+            self._siren_retry_at = now + window
+            return
+        if now < retry_at:
             return
         try:
-            self.security_manager.retry_alarm()
-            self._record_alarm_start()
-            if getattr(self.alarm_manager, "alarm_active", False):
-                self._alarm_failed_logged = False
+            attempted = self.security_manager.retry_alarm()
         except Exception as error:
-            self._siren_retry_at = clock() + self.SIREN_RETRY_SECONDS
+            attempted = True
             self._log_alarm_failed(error)
+        if attempted:
+            # Hiz siniri deneme zamanina bagli; sonuc onemsiz.
+            self._siren_retry_at = now + window
 
     def _start_fault_alarm(self, cause):
         try:
             self.security_manager.start_fault_alarm(cause)
             self._record_alarm_start(cause=cause)
-            self._alarm_failed_logged = False
         except Exception as error:
             self._log_alarm_failed(error)
         try:
@@ -732,8 +748,13 @@ class SentinelGuardApp:
                     getattr(self, "alarm_manager", None), "drain_issues", None
                 )
                 if drain_alarm_issues is not None:
+                    seen = getattr(self, "_logged_issue_codes", None)
+                    if seen is None:
+                        seen = self._logged_issue_codes = set()
                     for code, message in drain_alarm_issues():
-                        self._log_event(code, "alarm", message)
+                        if code not in seen:
+                            seen.add(code)
+                            self._log_event(code, "alarm", message)
             except Exception as error:
                 print(f"Alarm kayıtları işlenemedi: {error}")
 
@@ -803,6 +824,9 @@ class SentinelGuardApp:
         self._unlock_pin_record()
         self._alarm_logged = False
         self._alarm_failed_logged = False
+        self._logged_issue_codes = set()
+        self._siren_retry_at = None
+        self._siren_ok_since = None
         self.stop_monitors()
         self.monitor_fault = False
         failed = [SENSOR_NAMES[name] for name, state in self.sensor_health.items() if state == "failed"]

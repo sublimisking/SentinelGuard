@@ -51,13 +51,18 @@ class SecurityManager:
         self.alarm_manager.start_alarm()
 
     def retry_alarm(self):
-        """Neden varken siren susmussa yeniden baslatir (fail-closed)."""
+        """Neden varken siren susmussa yeniden baslatir (fail-closed).
+
+        Deneme yapildiysa True doner.
+        """
         if (
             self.is_armed
             and self._alarm_cause is not None
             and not self._siren_active()
         ):
             self.alarm_manager.start_alarm()
+            return True
+        return False
 
     def start_fault_alarm(self, cause: str):
         """Sensor/izleme arizasi icin sireni tek noktadan baslatir."""

@@ -248,3 +248,50 @@ def test_fault_alarm_sets_cause_once():
     security.start_fault_alarm("ALL_SENSORS_FAILED")
     security.handle_event("USB_CONNECTED")
     assert security.alarm_cause == "ALL_SENSORS_FAILED"
+
+
+class DyingAlarm(FakeAlarmManager):
+
+    def __init__(self):
+        super().__init__()
+        self.alarm_active = False
+        self.fail = False
+
+    def start_alarm(self):
+        self.start_count += 1
+        if self.fail:
+            raise RuntimeError("ses yok")
+        self.alarm_active = True
+
+
+def test_input_flow_returns_when_siren_died():
+    now = [0.0]
+    fake = DyingAlarm()
+    security = SecurityManager(fake, clock=lambda: now[0])
+    security.arm()
+    security.handle_event("MOTION_DETECTED")
+    fake.alarm_active = False
+    assert security.handle_event("INPUT_DETECTED") is True
+    assert security.pin_deadline is not None
+    now[0] = 10.0
+    assert security.check_pin_timeout() is True
+    assert security.alarm_cause == "MOTION_DETECTED"
+    assert fake.start_count == 2
+
+
+def test_cause_recorded_even_if_start_fails_and_retry():
+    fake = DyingAlarm()
+    fake.fail = True
+    security = SecurityManager(fake)
+    security.arm()
+    try:
+        security.handle_event("USB_CONNECTED")
+    except RuntimeError:
+        pass
+    assert security.alarm_cause == "USB_CONNECTED"
+    fake.fail = False
+    security.retry_alarm()
+    assert fake.alarm_active is True
+    count = fake.start_count
+    security.retry_alarm()
+    assert fake.start_count == count

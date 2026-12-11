@@ -41,10 +41,23 @@ class SecurityManager:
         """Oturumda sireni ilk baslatan neden (olay tipi); siren yoksa None."""
         return self._alarm_cause
 
+    def _siren_active(self) -> bool:
+        return bool(getattr(self.alarm_manager, "alarm_active", True))
+
     def _start_alarm(self, cause: str):
-        self.alarm_manager.start_alarm()
+        # Ilk neden, baslatma basarisiz olsa da once kaydedilir.
         if self._alarm_cause is None:
             self._alarm_cause = cause
+        self.alarm_manager.start_alarm()
+
+    def retry_alarm(self):
+        """Neden varken siren susmussa yeniden baslatir (fail-closed)."""
+        if (
+            self.is_armed
+            and self._alarm_cause is not None
+            and not self._siren_active()
+        ):
+            self.alarm_manager.start_alarm()
 
     def start_fault_alarm(self, cause: str):
         """Sensor/izleme arizasi icin sireni tek noktadan baslatir."""
@@ -111,7 +124,7 @@ class SecurityManager:
         if event_type == "INPUT_DETECTED":
 
             # Siren zaten caliyorsa yeni bir mudahale sayilmaz.
-            if self._alarm_cause is not None:
+            if self._alarm_cause is not None and self._siren_active():
                 return False
 
             if self.pin_deadline is not None:
@@ -140,7 +153,7 @@ class SecurityManager:
             return False
 
         # Siren baska bir nedenle caliyorsa sure dolumu yeni olay degildir.
-        if self._alarm_cause is not None:
+        if self._alarm_cause is not None and self._siren_active():
             return False
 
         if self.clock() < self.pin_deadline:

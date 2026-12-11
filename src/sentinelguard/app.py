@@ -369,6 +369,9 @@ class SentinelGuardApp:
         if getattr(self, "_alarm_logged", False):
             return
         cause = cause if cause is not None else trigger
+        first = getattr(getattr(self, "security_manager", None), "alarm_cause", None)
+        if isinstance(first, str):
+            cause = first
         alarm_manager = getattr(self, "alarm_manager", None)
         if alarm_manager is not None and getattr(alarm_manager, "alarm_active", False):
             self._alarm_logged = True
@@ -675,13 +678,25 @@ class SentinelGuardApp:
                 self.sensor_health[name] = "active"
                 self.status_var.set("Koruma aktif. Kaldırma alarmı hazır.")
 
+    def _log_alarm_failed(self, error):
+        print(f"Alarm başlatma hatası: {error}")
+        if not getattr(self, "_alarm_failed_logged", False):
+            self._alarm_failed_logged = True
+            self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
+
+    def _retry_siren(self):
+        try:
+            self.security_manager.retry_alarm()
+            self._record_alarm_start()
+        except Exception as error:
+            self._log_alarm_failed(error)
+
     def _start_fault_alarm(self, cause):
         try:
             self.security_manager.start_fault_alarm(cause)
             self._record_alarm_start(cause=cause)
         except Exception as error:
-            self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
-            print(f"Alarm başlatma hatası: {error}")
+            self._log_alarm_failed(error)
         try:
             self.show_pin_window()
         except Exception as error:
@@ -733,6 +748,7 @@ class SentinelGuardApp:
                     self._all_failed_logged = True
                     self._log_event("ALL_SENSORS_FAILED", "alarm", "Tüm etkin sensörler kapandı")
                     self._start_fault_alarm("ALL_SENSORS_FAILED")
+                self._retry_siren()
                 try:
                     if self.security_manager.check_pin_timeout():
                         self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
@@ -777,6 +793,7 @@ class SentinelGuardApp:
         self._log_event("DISARMED", "system", "Koruma PIN ile kapatıldı")
         self._unlock_pin_record()
         self._alarm_logged = False
+        self._alarm_failed_logged = False
         self.stop_monitors()
         self.monitor_fault = False
         failed = [SENSOR_NAMES[name] for name, state in self.sensor_health.items() if state == "failed"]

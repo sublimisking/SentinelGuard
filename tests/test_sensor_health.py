@@ -418,3 +418,19 @@ def test_alarm_started_message_names_first_cause(app):
     started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
     assert len(started) == 1
     assert "PIN süresi doldu" in started[0].message
+
+
+def test_alarm_started_message_uses_first_cause_not_latest(app):
+    app.security_manager.alarm_cause = "USB_CONNECTED"
+    app._record_alarm_start("MOTION_DETECTED")
+    started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
+    assert "USB cihazı bağlandı" in started[0].message
+
+
+def test_dead_siren_is_retried_and_failure_logged_once(app):
+    app.activate_protection()
+    app.security_manager.retry_alarm.side_effect = RuntimeError("ses yok")
+    for _ in range(3):
+        app.tick()
+    assert codes(app).count("ALARM_FAILED") == 1
+    assert app.security_manager.retry_alarm.call_count >= 3

@@ -481,3 +481,31 @@ def test_ui_renders_in_each_language(root):
         window.show_page("settings")
         assert window.page_title.cget("text") == nav
         window.destroy()
+
+
+# --- Kullaniciya gorunen hata metinleri ---
+
+def test_user_visible_errors_follow_language():
+    from sentinelguard.core.pin_manager import PinManager, PinStorageError, check_pin_strength
+
+    expected = {
+        "tr": "PIN 6-12 haneli ve yalnizca rakamlardan olusmali.",
+        "en": "The PIN must be 6-12 digits long and contain digits only.",
+        "de": "Die PIN muss 6 bis 12 Ziffern lang sein und darf nur aus Ziffern bestehen.",
+    }
+    for code, message in expected.items():
+        i18n.set_language(code)
+        with pytest.raises(ValueError) as short:
+            PinManager._validate_pin("123")
+        assert str(short.value) == message
+        with pytest.raises(ValueError) as weak:
+            check_pin_strength("123456")
+        assert str(weak.value) == i18n.t("pin.weak")
+    assert PinStorageError  # sinif hala disa acik
+
+
+def test_unknown_text_keeps_trailing_newline_and_suffixes():
+    i18n.set_language("en")
+    for text in ("Bilinmeyen\n", "Bilinmeyen (×3)\n", "Bilinmeyen (x)\n", "a (×2)\nb", "Bilinmeyen (×3)"):
+        assert event_text.localize_stored(text) == text
+    assert event_text.localize_stored("PIN değiştirildi (×2)") == "PIN changed (×2)"

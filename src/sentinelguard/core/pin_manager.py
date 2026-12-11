@@ -102,9 +102,7 @@ class PinManager:
             or not pin.isdigit()
             or not cls.MIN_PIN_LENGTH <= len(pin) <= cls.MAX_PIN_LENGTH
         ):
-            raise ValueError(
-                "PIN 6-12 haneli ve yalnizca rakamlardan olusmali."
-            )
+            raise ValueError(t("pin.length_error"))
 
     def _create_record(self, pin):
 
@@ -186,9 +184,7 @@ class PinManager:
             KeyError,
             UnicodeError
         ) as error:
-            raise PinStorageError(
-                "PIN kaydi okunamadi veya bozuk."
-            ) from error
+            raise PinStorageError(t("pin.storage_error")) from error
 
     def set_pin(self, pin):
 

@@ -256,5 +256,8 @@
   "settings.motion.low": "Niedrig",
   "settings.motion.medium": "Mittel",
   "settings.motion.high": "Hoch",
-  "error.unknown_page": "Unbekannte Seite: {page}"
+  "error.unknown_page": "Unbekannte Seite: {page}",
+  "pin.length_error": "Die PIN muss 6 bis 12 Ziffern lang sein und darf nur aus Ziffern bestehen.",
+  "pin.storage_error": "Der PIN-Eintrag konnte nicht gelesen werden oder ist beschädigt.",
+  "audio.device_not_found": "Das ausgewählte Audiogerät wurde nicht gefunden."
 }

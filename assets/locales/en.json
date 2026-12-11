@@ -256,5 +256,8 @@
   "settings.motion.low": "Low",
   "settings.motion.medium": "Medium",
   "settings.motion.high": "High",
-  "error.unknown_page": "Unknown page: {page}"
+  "error.unknown_page": "Unknown page: {page}",
+  "pin.length_error": "The PIN must be 6-12 digits long and contain digits only.",
+  "pin.storage_error": "The PIN record could not be read or is corrupt.",
+  "audio.device_not_found": "The selected audio device was not found."
 }

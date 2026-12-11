@@ -14,8 +14,8 @@ from sentinelguard.core import i18n
 
 _VOCAB_PREFIXES = ("event.", "sensor.", "health.")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
-_REPEAT = re.compile(r"^(.*) \(×(\d+)\)$")
-_TRAILING_PAREN = re.compile(r"^(.*) \(([^()]*)\)$", re.DOTALL)
+_REPEAT = re.compile(r"(.*) \(×(\d+)\)", re.DOTALL)
+_TRAILING_PAREN = re.compile(r"(.*) \(([^()]*)\)", re.DOTALL)
 
 _index: tuple[dict[str, str], list[tuple[re.Pattern, str]], list[str]] | None = None
 
@@ -55,7 +55,7 @@ def reset_cache() -> None:
 def _localize(text: str) -> str:
     exact, templates, sensors = _build()
 
-    repeat = _REPEAT.match(text)
+    repeat = _REPEAT.fullmatch(text)
     if repeat:
         return f"{_localize(repeat.group(1))} (×{repeat.group(2)})"
 
@@ -77,7 +77,7 @@ def _localize(text: str) -> str:
         if text.startswith(prefix) and text[len(prefix):] in exact:
             return f"{_localize(sensor)} {_localize(text[len(prefix):])}"
 
-    paren = _TRAILING_PAREN.match(text)
+    paren = _TRAILING_PAREN.fullmatch(text)
     if paren:
         base, inner = _localize(paren.group(1)), _localize(paren.group(2))
         if base != paren.group(1) or inner != paren.group(2):

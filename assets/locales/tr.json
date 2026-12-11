@@ -256,5 +256,8 @@
   "settings.motion.low": "Düşük",
   "settings.motion.medium": "Orta",
   "settings.motion.high": "Yüksek",
-  "error.unknown_page": "Bilinmeyen sayfa: {page}"
+  "error.unknown_page": "Bilinmeyen sayfa: {page}",
+  "pin.length_error": "PIN 6-12 haneli ve yalnizca rakamlardan olusmali.",
+  "pin.storage_error": "PIN kaydi okunamadi veya bozuk.",
+  "audio.device_not_found": "Secilen ses cihazi bulunamadi."
 }

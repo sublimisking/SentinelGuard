@@ -427,10 +427,32 @@ def test_alarm_started_message_uses_first_cause_not_latest(app):
     assert "USB cihazı bağlandı" in started[0].message
 
 
-def test_dead_siren_is_retried_and_failure_logged_once(app):
+def test_dead_siren_retry_is_rate_limited_and_failure_logged_once(app):
+    now = [100.0]
+    app._retry_clock = lambda: now[0]
     app.activate_protection()
     app.security_manager.retry_alarm.side_effect = RuntimeError("ses yok")
     for _ in range(3):
         app.tick()
     assert codes(app).count("ALARM_FAILED") == 1
-    assert app.security_manager.retry_alarm.call_count >= 3
+    assert app.security_manager.retry_alarm.call_count == 1
+    now[0] += 2.0
+    app.tick()
+    assert app.security_manager.retry_alarm.call_count == 2
+    assert codes(app).count("ALARM_FAILED") == 1
+
+
+def test_alarm_failed_logged_again_after_recovery(app):
+    now = [100.0]
+    app._retry_clock = lambda: now[0]
+    app.activate_protection()
+    retry = app.security_manager.retry_alarm
+    retry.side_effect = RuntimeError("ses yok")
+    app.tick()
+    retry.side_effect = None
+    now[0] += 2.0
+    app.tick()
+    retry.side_effect = RuntimeError("yine yok")
+    now[0] += 2.0
+    app.tick()
+    assert codes(app).count("ALARM_FAILED") == 2

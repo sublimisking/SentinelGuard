@@ -1,5 +1,5 @@
 import threading
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -428,3 +428,13 @@ def test_alarm_issues_exclude_private_error_details(alarm, caplog):
     for private_value in (private_path, device_id):
         assert all(private_value not in message for _, message in issues)
         assert private_value not in caplog.text
+
+
+def test_start_alarm_thread_failure_resets_state(alarm):
+    manager = alarm[0]
+    with patch("sentinelguard.core.alarm_manager.threading.Thread") as thread:
+        thread.return_value.start.side_effect = RuntimeError("thread yok")
+        with pytest.raises(RuntimeError):
+            manager.start_alarm()
+    assert manager.alarm_active is False
+    assert manager.alarm_thread is None

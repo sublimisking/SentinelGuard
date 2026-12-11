@@ -95,6 +95,8 @@ class SecurityEventRouter:
 class SentinelGuardApp:
     """Koruma oturumu, sensor dongusu ve pencerelerin yasam dongusu."""
 
+    SIREN_RETRY_SECONDS = 2.0
+
     def __init__(self, root, audio_manager, pin_manager, update_controller=None):
         self.root = root
         self.update_controller = update_controller
@@ -685,16 +687,23 @@ class SentinelGuardApp:
             self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
 
     def _retry_siren(self):
+        clock = getattr(self, "_retry_clock", time.monotonic)
+        if clock() < getattr(self, "_siren_retry_at", 0.0):
+            return
         try:
             self.security_manager.retry_alarm()
             self._record_alarm_start()
+            if getattr(self.alarm_manager, "alarm_active", False):
+                self._alarm_failed_logged = False
         except Exception as error:
+            self._siren_retry_at = clock() + self.SIREN_RETRY_SECONDS
             self._log_alarm_failed(error)
 
     def _start_fault_alarm(self, cause):
         try:
             self.security_manager.start_fault_alarm(cause)
             self._record_alarm_start(cause=cause)
+            self._alarm_failed_logged = False
         except Exception as error:
             self._log_alarm_failed(error)
         try:

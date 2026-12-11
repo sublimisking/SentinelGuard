@@ -57,13 +57,20 @@ class AlarmManager:
             self.stop_event = threading.Event()
             self.alarm_active = True
 
-            self.alarm_thread = threading.Thread(
+            thread = threading.Thread(
                 target=self._play_alarm,
                 args=(self.stop_event,),
                 daemon=False,
                 name="SentinelGuardAlarm"
             )
-            self.alarm_thread.start()
+            try:
+                thread.start()
+            except Exception:
+                # Baslatma basarisizsa durum tutarli kalsin; hata cagirana gider.
+                self.alarm_active = False
+                self.alarm_thread = None
+                raise
+            self.alarm_thread = thread
 
         logger.info("Alarm başlatıldı")
 

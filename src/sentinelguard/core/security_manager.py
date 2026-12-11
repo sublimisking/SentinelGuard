@@ -42,7 +42,7 @@ class SecurityManager:
         return self._alarm_cause
 
     def _siren_active(self) -> bool:
-        return bool(getattr(self.alarm_manager, "alarm_active", True))
+        return bool(getattr(self.alarm_manager, "alarm_active", False))
 
     def _start_alarm(self, cause: str):
         # Ilk neden, baslatma basarisiz olsa da once kaydedilir.

@@ -5,12 +5,15 @@ class FakeAlarmManager:
     def __init__(self):
         self.start_count = 0
         self.stop_count = 0
+        self.alarm_active = False
 
     def start_alarm(self):
         self.start_count += 1
+        self.alarm_active = True
 
     def stop_alarm(self):
         self.stop_count += 1
+        self.alarm_active = False
 
 def test_alarm_when_armed():
     # 1. hazirlik
@@ -295,3 +298,17 @@ def test_cause_recorded_even_if_start_fails_and_retry():
     count = fake.start_count
     security.retry_alarm()
     assert fake.start_count == count
+
+
+def test_manager_without_alarm_active_is_not_treated_as_active():
+    class Bare:
+        def start_alarm(self):
+            pass
+
+        def stop_alarm(self):
+            pass
+
+    security = SecurityManager(Bare())
+    security.arm()
+    security.handle_event("MOTION_DETECTED")
+    assert security.handle_event("INPUT_DETECTED") is True

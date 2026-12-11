@@ -1,4 +1,5 @@
 import json
+import re
 import wave
 from unittest.mock import Mock
 
@@ -23,23 +24,6 @@ def write_wav(path, rate=8000):
 ])
 def test_cause_mapping(cause, group):
     assert sounds.CAUSE_GROUP.get(cause) == group
-
-
-def test_install_and_reset(tmp_path):
-    settings = tmp_path / "settings.json"
-    source = tmp_path / "özel.wav"
-    write_wav(source)
-    raw = source.read_bytes()
-    settings.write_text('{"camera":{"enabled":false},"alarm_sounds":{"pin":"pin.wav"}}')
-    sounds.set_sound(settings, "usb", source)
-    source.unlink()
-    dest = sounds.selected_path(settings, "usb")
-    assert dest == tmp_path / "sounds" / "usb.wav"
-    assert dest.read_bytes() == raw
-    assert json.loads(settings.read_text())["alarm_sounds"]["usb"] == dest.name
-    sounds.set_sound(settings, "usb", None)
-    assert not dest.exists()
-    assert json.loads(settings.read_text()) == {"camera": {"enabled": False}, "alarm_sounds": {"pin": "pin.wav"}}
 
 
 @pytest.mark.parametrize("data", ["bad", "[]", '{"alarm_sounds":1}', '{"alarm_sounds":{"usb":"../bad.wav"}}'])
@@ -109,124 +93,139 @@ def test_preview_stop_ignores_runtime_error(monkeypatch):
     assert app._preview is None
 
 
-def _setup_existing(tmp_path):
-    # Ayarda kayitli olmayan ama diskte duran eski WAV (yedekleme yolu)
+def _wavs(tmp_path):
+    return sorted(p.name for p in (tmp_path / "sounds").glob("*.wav"))
+
+
+def _new_wav(tmp_path, name, rate):
+    path = tmp_path / name
+    write_wav(path, rate)
+    return path
+
+
+def test_install_uses_unique_name_and_reset(tmp_path):
     settings = tmp_path / "settings.json"
-    new = tmp_path / "new.wav"
-    write_wav(new, 16000)
-    dest = tmp_path / "sounds" / "usb.wav"
-    dest.parent.mkdir()
-    write_wav(dest, 8000)
-    return settings, new, dest, dest.read_bytes()
+    source = _new_wav(tmp_path, "özel.wav", 8000)
+    raw = source.read_bytes()
+    settings.write_text('{"camera":{"enabled":false},"alarm_sounds":{"pin":"pin-' + "a" * 32 + '.wav"}}')
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / ("pin-" + "a" * 32 + ".wav")).write_bytes(raw)
+    sounds.set_sound(settings, "usb", source)
+    source.unlink()
+    dest = sounds.selected_path(settings, "usb")
+    assert re.fullmatch(r"usb-[0-9a-f]{32}\.wav", dest.name)
+    assert dest.read_bytes() == raw
+    assert json.loads(settings.read_text())["alarm_sounds"]["usb"] == dest.name
+    sounds.set_sound(settings, "usb", None)
+    assert not dest.exists()
+    assert sounds.selected_path(settings, "usb") is None
+    assert json.loads(settings.read_text()) == {"camera": {"enabled": False}, "alarm_sounds": {"pin": "pin-" + "a" * 32 + ".wav"}}
 
 
-def test_undo_removed_after_success(tmp_path):
-    settings, new, dest, _ = _setup_existing(tmp_path)
-    sounds.set_sound(settings, "usb", new)
-    assert dest.read_bytes() == new.read_bytes()
-    assert not dest.with_name("usb.wav.undo").exists()
+def test_successful_replace_deletes_old_file(tmp_path):
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    old = sounds.selected_path(settings, "usb")
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    new = sounds.selected_path(settings, "usb")
+    assert new != old and not old.exists() and new.exists()
+    assert _wavs(tmp_path) == [new.name]
+    assert not list((tmp_path / "sounds").glob("*.part"))
 
 
-def test_settings_failure_restores_and_removes_undo(tmp_path, monkeypatch):
-    settings, new, dest, original = _setup_existing(tmp_path)
+def test_settings_failure_removes_only_new_file(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    old = sounds.selected_path(settings, "usb")
+    old_bytes, config = old.read_bytes(), settings.read_bytes()
     monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
     with pytest.raises(OSError):
-        sounds.set_sound(settings, "usb", new)
-    assert dest.read_bytes() == original
-    assert not dest.with_name("usb.wav.undo").exists()
+        sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    assert _wavs(tmp_path) == [old.name]
+    assert old.read_bytes() == old_bytes and settings.read_bytes() == config
 
 
-def test_restore_failure_keeps_undo_and_raises(tmp_path, monkeypatch):
+def test_old_file_delete_failure_leaves_orphan_cleaned_later(tmp_path, monkeypatch):
     from pathlib import Path
-    settings, new, dest, original = _setup_existing(tmp_path)
-    undo = dest.with_name("usb.wav.undo")
-    monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
-    real_replace = Path.replace
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    old = sounds.selected_path(settings, "usb")
+    real_unlink = Path.unlink
 
-    def replace(self, target):
-        if self.name.endswith(".undo"):
+    def unlink(self, *args, **kwargs):
+        if self == old:
             raise PermissionError("kilitli")
-        return real_replace(self, target)
+        return real_unlink(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "replace", replace)
-    with pytest.raises(PermissionError):
-        sounds.set_sound(settings, "usb", new)
-    assert undo.read_bytes() == original
+    monkeypatch.setattr(Path, "unlink", unlink)
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    new = sounds.selected_path(settings, "usb")
+    assert new != old and old.exists()
+    monkeypatch.undo()
+    sounds.cleanup_orphans(settings)
+    assert _wavs(tmp_path) == [new.name]
 
 
-def test_early_backup_failure_cleans_partial_undo(tmp_path, monkeypatch):
-    settings, new, dest, original = _setup_existing(tmp_path)
+def test_cleanup_skips_corrupt_settings_and_other_files(tmp_path):
+    settings = tmp_path / "settings.json"
+    folder = tmp_path / "sounds"
+    folder.mkdir()
+    orphan = folder / ("usb-" + "b" * 32 + ".wav")
+    legacy = folder / "pin.wav"
+    undo = folder / "usb.wav.undo"
+    other = folder / "benim.wav"
+    for path in (orphan, legacy, undo, other):
+        path.write_bytes(b"x")
+    settings.write_text("bozuk{")
+    sounds.cleanup_orphans(settings)
+    assert orphan.exists()
+    settings.write_text('{"alarm_sounds":{}}')
+    sounds.cleanup_orphans(settings)
+    assert not orphan.exists()
+    assert legacy.exists() and undo.exists() and other.exists()
 
-    def copy(src, dst, *args, **kwargs):
-        open(dst, "wb").write(b"partial")
-        raise OSError("disk dolu")
 
-    monkeypatch.setattr(sounds.shutil, "copy2", copy)
+def test_migrate_from_legacy_fixed_name(tmp_path):
+    settings = tmp_path / "settings.json"
+    folder = tmp_path / "sounds"
+    folder.mkdir()
+    legacy = folder / "usb.wav"
+    write_wav(legacy, 8000)
+    settings.write_text('{"alarm_sounds":{"usb":"usb.wav"}}')
+    assert sounds.selected_path(settings, "usb") == legacy
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    new = sounds.selected_path(settings, "usb")
+    assert new.name != "usb.wav" and not legacy.exists()
+
+
+def test_missing_selected_file_falls_back_to_default(tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"alarm_sounds":{"usb":"usb-' + "c" * 32 + '.wav"}}')
+    assert sounds.selected_path(settings, "usb") is None
+
+
+def test_copy_error_leaves_no_partial_and_keeps_old(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    old = sounds.selected_path(settings, "usb")
+    old_bytes = old.read_bytes()
+    new = _new_wav(tmp_path, "b.wav", 16000)
+    monkeypatch.setattr(sounds.os, "fdopen", Mock(side_effect=OSError("disk dolu")))
     with pytest.raises(OSError):
         sounds.set_sound(settings, "usb", new)
-    assert dest.read_bytes() == original
-    assert not dest.with_name("usb.wav.undo").exists()
+    monkeypatch.undo()
+    assert sorted(p.name for p in (tmp_path / "sounds").iterdir()) == [old.name]
+    assert old.read_bytes() == old_bytes and sounds.selected_path(settings, "usb") == old
 
 
-def test_early_placement_failure_cleans_undo(tmp_path, monkeypatch):
-    from pathlib import Path
-    settings, new, dest, original = _setup_existing(tmp_path)
-    real_replace = Path.replace
-
-    def replace(self, target):
-        if Path(target) == dest:
-            raise PermissionError("kilitli")
-        return real_replace(self, target)
-
-    monkeypatch.setattr(Path, "replace", replace)
-    with pytest.raises(PermissionError):
-        sounds.set_sound(settings, "usb", new)
-    assert dest.read_bytes() == original
-    assert not dest.with_name("usb.wav.undo").exists()
-
-
-def _fail_restore(monkeypatch):
-    from pathlib import Path
-    real_replace = Path.replace
-
-    def replace(self, target):
-        if self.name.endswith(".undo"):
-            raise PermissionError("kilitli")
-        return real_replace(self, target)
-
-    monkeypatch.setattr(Path, "replace", replace)
-    return real_replace
-
-
-def test_two_failed_attempts_keep_original_undo(tmp_path, monkeypatch):
-    settings, new, dest, original = _setup_existing(tmp_path)
-    undo = dest.with_name("usb.wav.undo")
-    monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
-    _fail_restore(monkeypatch)
-    for _ in range(2):
-        with pytest.raises(OSError):
-            sounds.set_sound(settings, "usb", new)
-        assert undo.read_bytes() == original
-
-
-def test_stale_undo_restored_before_new_attempt(tmp_path):
-    settings, new, dest, original = _setup_existing(tmp_path)
-    undo = dest.with_name("usb.wav.undo")
-    undo.write_bytes(original)
-    dest.write_bytes(b"yarim yeni")
-    sounds.set_sound(settings, "usb", new)
-    assert dest.read_bytes() == new.read_bytes()
-    assert not undo.exists()
-
-
-def test_stale_undo_restore_failure_rejects_and_keeps(tmp_path, monkeypatch):
-    settings, new, dest, original = _setup_existing(tmp_path)
-    undo = dest.with_name("usb.wav.undo")
-    undo.write_bytes(original)
-    dest.write_bytes(b"yarim yeni")
-    _fail_restore(monkeypatch)
-    with pytest.raises(OSError):
-        sounds.set_sound(settings, "usb", new)
-    assert undo.read_bytes() == original
-    assert dest.read_bytes() == b"yarim yeni"
-    assert not settings.exists()
+def test_never_overwrites_existing_file(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    folder = tmp_path / "sounds"
+    folder.mkdir()
+    taken = folder / ("usb-" + "0" * 32 + ".wav")
+    taken.write_bytes(b"mevcut")
+    tokens = iter(["0" * 32, "1" * 32])
+    monkeypatch.setattr(sounds.secrets, "token_hex", lambda n: next(tokens))
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    assert taken.read_bytes() == b"mevcut"
+    assert sounds.selected_path(settings, "usb").name == "usb-" + "1" * 32 + ".wav"

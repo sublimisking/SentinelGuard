@@ -103,9 +103,9 @@ def test_alarm_sound_rolled_back_when_settings_write_fails(tmp_path, monkeypatch
     old = tmp_path / "old.wav"
     _wav(old)
     alarm_sounds.set_sound(path, "usb", old)
-    dest = tmp_path / "sounds" / "usb.wav"
-    path.write_text('{"alarm_sounds": {}}')
+    dest = alarm_sounds.selected_path(path, "usb")
     original = dest.read_bytes()
+    config = path.read_bytes()
     new = tmp_path / "new.wav"
     with wave.open(str(new), "wb") as f:
         f.setparams((1, 1, 16000, 0, "NONE", ""))
@@ -118,12 +118,8 @@ def test_alarm_sound_rolled_back_when_settings_write_fails(tmp_path, monkeypatch
     with pytest.raises(OSError):
         alarm_sounds.set_sound(path, "usb", new)
     assert dest.read_bytes() == original
-    assert not list((tmp_path / "sounds").glob("*.undo"))
-
-    dest.unlink()
-    with pytest.raises(OSError):
-        alarm_sounds.set_sound(path, "usb", new)
-    assert not dest.exists()
+    assert path.read_bytes() == config
+    assert [p.name for p in (tmp_path / "sounds").iterdir()] == [dest.name]
 
 
 def test_whats_new_uses_shared_store_and_keeps_keys(tmp_path):

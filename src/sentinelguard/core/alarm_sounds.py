@@ -1,6 +1,9 @@
 """Alarm nedenlerine atanan yerel PCM WAV dosyaları."""
+import logging
+import os
 from pathlib import Path
-import shutil
+import re
+import secrets
 import struct
 import tempfile
 import wave
@@ -23,13 +26,58 @@ CAUSE_GROUP = {
     "ALL_SENSORS_FAILED": "sensor", "MONITOR_ERROR": "sensor",
 }
 MAX_BYTES = 10 * 1024 * 1024
+logger = logging.getLogger(__name__)
+_GROUP_ALT = "|".join(GROUPS)
+# Yeni ad: <neden>-<32 hex>.wav; eski tasarimdaki sabit ad: <neden>.wav
+_UNIQUE = re.compile(rf"^(?:{_GROUP_ALT})-[0-9a-f]{{32}}\.wav$")
+_LEGACY = re.compile(rf"^(?:{_GROUP_ALT})\.wav$")
+
+
+def _owned_name(group, name):
+    """Ayardaki ad bu nedene ait gecerli bir ses adi mi (yol ayiraci yok)."""
+    if not isinstance(name, str) or name != Path(name).name:
+        return False
+    return bool(_UNIQUE.match(name) or _LEGACY.match(name)) and name.split(".")[0].split("-")[0] == group
 
 
 def selected_path(settings_path, group):
     sounds = _read_settings(settings_path).get("alarm_sounds")
-    if group in GROUPS and isinstance(sounds, dict) and sounds.get(group) == f"{group}.wav":
-        return Path(settings_path).parent / "sounds" / sounds[group]
+    if group in GROUPS and isinstance(sounds, dict) and _owned_name(group, sounds.get(group)):
+        path = Path(settings_path).parent / "sounds" / sounds[group]
+        # Dosya yoksa ya da duz dosya degilse varsayilan siren calsin.
+        if path.is_file() and not path.is_symlink():
+            return path
     return None
+
+
+def cleanup_orphans(settings_path):
+    """Hicbir ayarin gostermedigi, yeni desene uyan .wav dosyalarini siler."""
+    settings_path = Path(settings_path)
+    with settings_store._lock_for(settings_path):
+        data, corrupt = settings_store.read(settings_path)
+        if corrupt or not settings_path.exists():
+            return
+        sounds = data.get("alarm_sounds")
+        if sounds is None:
+            sounds = {}
+        if not isinstance(sounds, dict):
+            return
+        referenced = {v for v in sounds.values() if isinstance(v, str)}
+        folder = settings_path.parent / "sounds"
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            return
+        for entry in entries:
+            try:
+                if (
+                    _UNIQUE.match(entry.name)
+                    and entry.name not in referenced
+                    and entry.is_file(follow_symlinks=False)
+                ):
+                    os.unlink(entry.path)
+            except OSError as error:
+                logger.warning("Sahipsiz ses silinemedi: %s (%s)", entry.name, error)
 
 
 def duration(path):
@@ -54,85 +102,83 @@ def validate_pcm_wav(path):
         raise ValueError("Geçerli, sıkıştırılmamış bir PCM WAV dosyası seçin.") from error
 
 
+def _delete_old(folder, name, keep):
+    if name is None or name == keep:
+        return
+    path = folder / name
+    try:
+        if path.parent == folder and not path.is_symlink() and path.is_file():
+            path.unlink()
+    except OSError as error:
+        logger.warning("Eski ses silinemedi: %s (%s)", name, error)
+
+
 def set_sound(settings_path, group, source):
     if group not in GROUPS:
         raise ValueError("Bilinmeyen alarm grubu.")
     settings_path = Path(settings_path)
-    dest = settings_path.parent / "sounds" / f"{group}.wav"
-    sounds = _read_settings(settings_path).get("alarm_sounds")
-    if not isinstance(sounds, dict):
-        sounds = {}
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    stale = dest.with_name(dest.name + ".undo")
-    if stale.exists():
-        # Onceki basarisiz denemeden kalan .undo eski WAV'in tek kopyasi olabilir:
-        # once geri yukle; olmazsa yeni islemi reddet, yedege dokunma.
-        try:
-            stale.replace(dest)
-        except OSError as error:
-            raise OSError(
-                "Onceki alarm sesi yedegi geri yuklenemedi; islem reddedildi."
-            ) from error
-    staged = None
-    try:
+    folder = settings_path.parent / "sounds"
+    with settings_store._lock_for(settings_path):
+        folder.mkdir(parents=True, exist_ok=True)
+        new_name = None
         if source is not None:
-            try:
-                with open(source, "rb") as file:
-                    data = file.read(MAX_BYTES + 1)
-            except OSError as error:
-                raise ValueError("Seçilen WAV dosyası bulunamadı veya okunamadı.") from error
-            if len(data) > MAX_BYTES:
-                raise ValueError("Ses dosyası en çok 10 MB olabilir.")
-            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as file:
-                staged = Path(file.name)
-                file.write(data)
-            validate_pcm_wav(staged)
-            if sounds.get(group) == dest.name:
-                staged.replace(dest)
-                return
+            new_name = _store_copy(folder, group, source)
+        previous = []
 
         def change(settings):
             current = settings.get("alarm_sounds")
             if not isinstance(current, dict):
                 current = settings["alarm_sounds"] = {}
-            if source is not None:
-                current[group] = dest.name
+            old = current.get(group)
+            previous.append(old if _owned_name(group, old) else None)
+            if new_name is not None:
+                current[group] = new_name
             else:
                 current.pop(group, None)
 
-        backup = dest.with_name(dest.name + ".undo")
-        had_backup = False
-        if staged:
-            try:
-                if dest.exists():
-                    had_backup = True
-                    shutil.copy2(dest, backup)
-                staged.replace(dest)
-            except Exception:
-                # Erken hata: orijinal WAV yerinde, kismi yedek temizlenir.
-                if had_backup and dest.exists():
-                    backup.unlink(missing_ok=True)
-                raise
         try:
             settings_store.update(settings_path, change)
-        except Exception:
-            if staged:
-                if had_backup:
-                    # Geri yukleme basarisiz olursa .undo korunur ve hata yukselir.
-                    backup.replace(dest)
-                else:
-                    dest.unlink(missing_ok=True)
-            if had_backup:
-                backup.unlink(missing_ok=True)
+        except BaseException:
+            # Yalniz yeni olusturulan dosya silinir; eski ses ve ayar kalir.
+            if new_name is not None:
+                try:
+                    (folder / new_name).unlink(missing_ok=True)
+                except OSError as error:
+                    logger.warning("Yeni ses silinemedi: %s (%s)", new_name, error)
             raise
-        if had_backup:
+        _delete_old(folder, previous[0] if previous else None, new_name)
+
+
+def _store_copy(folder, group, source):
+    """Kaynagi gecici dosyaya kopyalar, dogrular, benzersiz adla yerlestirir."""
+    try:
+        with open(source, "rb") as file:
+            data = file.read(MAX_BYTES + 1)
+    except OSError as error:
+        raise ValueError("Seçilen WAV dosyası bulunamadı veya okunamadı.") from error
+    if len(data) > MAX_BYTES:
+        raise ValueError("Ses dosyası en çok 10 MB olabilir.")
+    fd, temp_name = tempfile.mkstemp(dir=folder, prefix=".tmp-", suffix=".part")
+    temp = Path(temp_name)
+    try:
+        try:
+            file = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with file:
+            file.write(data)
+        validate_pcm_wav(temp)
+        while True:
+            name = f"{group}-{secrets.token_hex(16)}.wav"
+            final = folder / name
+            if final.exists():
+                continue
             try:
-                backup.unlink(missing_ok=True)
-            except OSError:
-                pass
-        if source is None:
-            dest.unlink(missing_ok=True)
+                # Windows'ta hedef varsa FileExistsError; mevcut dosya ezilmez.
+                os.rename(temp, final)
+            except FileExistsError:
+                continue
+            return name
     finally:
-        for path in (staged,):
-            if path:
-                path.unlink(missing_ok=True)
+        temp.unlink(missing_ok=True)

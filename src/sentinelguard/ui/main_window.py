@@ -7,7 +7,9 @@ callback'leri çağırır. status_var, işlem geri bildirimlerini taşır.
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
+
+from sentinelguard.core.alarm_sounds import GROUPS
 
 import customtkinter as ctk
 
@@ -90,12 +92,17 @@ class MainWindow(ctk.CTkFrame):
         on_set_arm_summary=None,
         on_request_pin=None,
         on_get_last_alarm=None,
+        on_get_sound=None, on_set_sound=None, on_preview_sound=None,
     ):
         super().__init__(parent, fg_color=BACKGROUND, corner_radius=0)
 
         # Butonlar olusturulmadan once callback'leri sakla.
         self.on_arm = on_arm
         self.on_request_pin = on_request_pin
+        self.on_get_sound = on_get_sound
+        self.on_set_sound = on_set_sound
+        self.on_preview_sound = on_preview_sound
+        self._sound_buttons = []
         self._protection = None
         self.on_audio_settings = on_audio_settings
         self.on_pin_change = on_pin_change
@@ -332,6 +339,8 @@ class MainWindow(ctk.CTkFrame):
             return
         previous = self._protection
         self._protection = state
+        for button, callback in self._sound_buttons:
+            button.configure(state="normal" if callback and not (armed or alarm_active) else "disabled")
         if alarm_active:
             status, title = "Alarm çalıyor", "SİREN AKTİF"
             description, action = "Güvenlik doğrulaması gerekiyor", "Kilidi Aç"
@@ -675,6 +684,56 @@ class MainWindow(ctk.CTkFrame):
                 wraplength=470, justify="left",
             ).pack(anchor="w", padx=20, pady=(0, 16))
 
+    def _build_sound_card(self, page):
+        card = ctk.CTkFrame(page, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER)
+        card.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(card, text="Alarm Sesleri", font=font(15, "semibold"), text_color=TEXT).pack(
+            anchor="w", padx=24, pady=(20, 6)
+        )
+        self._sound_labels = {}
+        for group, name in GROUPS.items():
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=24, pady=6)
+            info = ctk.CTkFrame(row, fg_color="transparent")
+            info.pack(side="left", expand=True, fill="x")
+            ctk.CTkLabel(info, text=name, font=font(13), text_color=TEXT).pack(anchor="w")
+            label = ctk.CTkLabel(info, text="", font=font(12), text_color=MUTED)
+            label.pack(anchor="w")
+            self._sound_labels[group] = label
+            self._refresh_sound(group)
+            for title, action, callback in (
+                ("Seç...", "select", self.on_set_sound), ("Dinle", "preview", self.on_preview_sound),
+                ("Varsayılana dön", "reset", self.on_set_sound),
+            ):
+                button = ctk.CTkButton(
+                    row, text=title, width=56, **button_style("outline"),
+                    command=lambda g=group, a=action: self._sound_action(g, a),
+                    state="normal" if callback else "disabled",
+                )
+                button.pack(side="left", padx=3)
+                self._sound_buttons.append((button, callback))
+
+    def _refresh_sound(self, group):
+        path = self.on_get_sound(group) if self.on_get_sound else None
+        self._sound_labels[group].configure(text=path.name if path else "Varsayılan siren")
+
+    def _sound_action(self, group, action):
+        try:
+            if action == "preview":
+                self.on_preview_sound(group)
+                return
+            source = None
+            if action == "select":
+                source = filedialog.askopenfilename(parent=self, filetypes=[("PCM WAV", "*.wav")])
+                if not source:
+                    return
+            self.on_set_sound(group, source)
+            self._refresh_sound(group)
+        except ValueError as error:
+            messagebox.showerror("Alarm Sesleri", str(error), parent=self)
+        except Exception:
+            messagebox.showerror("Alarm Sesleri", "Ses dosyasına erişilemedi veya işlem tamamlanamadı.", parent=self)
+
     def _build_settings_page(self):
         # Kartlar 600px pencereye sigmiyor; kaydirilabilir sayfa.
         page = ctk.CTkScrollableFrame(
@@ -705,6 +764,8 @@ class MainWindow(ctk.CTkFrame):
             command=self.on_audio_settings,
         )
         self.audio_button.pack(anchor="w", padx=24, pady=(0, 24))
+
+        self._build_sound_card(page)
 
         pin_card = ctk.CTkFrame(
             page, fg_color=CARD, corner_radius=10,

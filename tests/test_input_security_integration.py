@@ -82,12 +82,12 @@ def test_alarm_starts_after_ten_seconds():
     trigger_intentional_mouse_movement(monitor, backend)
 
     now[0] = 109.9
-    assert security.check_pin_timeout() is False
+    assert security.check_pin_timeout().kind == "IGNORE"
     assert alarm.started == 0
 
     now[0] = 110.0
-    assert security.check_pin_timeout() is True
-    assert alarm.started == 1
+    assert security.check_pin_timeout().event == "PIN_TIMEOUT"
+    assert alarm.started == 0
 
 
 def test_correct_pin_disarms_before_timeout():
@@ -117,15 +117,15 @@ def test_wrong_pin_does_not_reset_countdown():
     assert security.is_armed is True
 
     now[0] = 110.0
-    assert security.check_pin_timeout() is True
-    assert alarm.started == 1
+    assert security.check_pin_timeout().event == "PIN_TIMEOUT"
+    assert alarm.started == 0
 
 
 def test_usb_event_still_triggers_immediate_alarm():
     security, monitor, backend, alarm, now = make_session()
 
-    assert security.handle_event("USB_DISCONNECTED") is True
-    assert alarm.started == 1
+    assert security.handle_event("USB_DISCONNECTED").kind == "ALARM"
+    assert alarm.started == 0
     assert security.pin_deadline is None
 
 

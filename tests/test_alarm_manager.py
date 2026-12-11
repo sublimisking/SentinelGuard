@@ -1,4 +1,5 @@
 import threading
+import wave
 from unittest.mock import Mock, call
 
 import pytest
@@ -118,10 +119,12 @@ def test_volume_setup_failure_still_plays_wav(alarm):
     volume.SetMasterVolumeLevelScalar.side_effect = [RuntimeError(), None]
     manager.start_alarm()
     assert playing.wait(1)
+    assert not manager.stop_event.is_set()
+    assert manager.drain_issues() == [("ALARM_DEGRADED", "Siren sesi ayarlanamadı")]
     manager.stop_alarm()
     volume.SetMasterVolumeLevelScalar.assert_called_with(0.4, None)
     volume.SetMute.assert_called_with(1, None)
-    assert issue_codes(manager) == ["ALARM_DEGRADED"]
+    assert manager.drain_issues() == []
 
 
 def test_message_beep_plays_when_beep_fails(alarm):
@@ -201,6 +204,7 @@ def test_app_tick_drains_alarm_issues(alarm, tmp_path, with_store):
     manager.stop_alarm()
 
     app = SentinelGuardApp.__new__(SentinelGuardApp)
+    app._reset_alarm_session()
     app.closed = False
     app.alarm_manager = manager
     app.event_store = EventStore(tmp_path / "events.db") if with_store else None
@@ -367,6 +371,7 @@ def test_start_alarm_returns_while_output_restore_is_blocked(alarm):
 @pytest.mark.parametrize("failing_drain", ["photo", "alarm"])
 def test_app_tick_drain_failure_does_not_trigger_sensor_alarm(failing_drain, capsys):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
+    app._reset_alarm_session()
     app.closed = False
     app.monitor_fault = False
     app.security_manager = Mock(is_armed=False)
@@ -428,3 +433,53 @@ def test_alarm_issues_exclude_private_error_details(alarm, caplog):
     for private_value in (private_path, device_id):
         assert all(private_value not in message for _, message in issues)
         assert private_value not in caplog.text
+
+
+def test_thread_start_failure_leaves_alarm_stoppable(alarm, monkeypatch):
+    manager = alarm[0]
+    monkeypatch.setattr("threading.Thread.start", Mock(side_effect=RuntimeError("thread")))
+    with pytest.raises(RuntimeError, match="thread"):
+        manager.start_alarm()
+    assert manager.alarm_active is False
+    manager.stop_alarm()
+
+
+@pytest.mark.parametrize("truncated,packaged_fails", [(False, False), (False, True), (True, False)])
+def test_custom_failure_uses_packaged_then_beep(alarm, truncated, packaged_fails):
+    manager, _, sound, _, volume, packaged, playing = alarm
+    custom = packaged.with_name("usb.wav")
+    with wave.open(str(custom), "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x00\x00" * 8)
+    if truncated:
+        custom.write_bytes(custom.read_bytes()[:-2])
+
+    def play(path, flags):
+        if (not truncated and path == str(custom)) or (packaged_fails and path == str(packaged)):
+            raise RuntimeError
+        if path:
+            playing.set()
+
+    sound.PlaySound.side_effect = play
+    sound.Beep.side_effect = lambda *args: playing.set()
+    monitoring = threading.Event()
+
+    def get_mute():
+        if playing.is_set():
+            monitoring.set()
+        return 0
+
+    volume.GetMute.side_effect = get_mute
+    manager.start_alarm(custom)
+    assert monitoring.wait(2)
+    assert not manager.stop_event.is_set()
+    message = "Özel alarm sesi çalınamadı"
+    if packaged_fails:
+        message += ". Siren dosyası çalınamadı"
+    assert manager.drain_issues() == [("ALARM_DEGRADED", message)]
+    manager.stop_alarm()
+    expected_calls = [] if truncated else [call(str(custom), 15)]
+    expected_calls.extend([call(str(packaged), 15), call(None, 0)])
+    assert sound.PlaySound.call_args_list == expected_calls
+    assert manager.drain_issues() == []
+    assert sound.Beep.called == packaged_fails

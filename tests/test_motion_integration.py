@@ -4,6 +4,7 @@ import queue
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.app import SentinelGuardApp
 from sentinelguard.core.camera_capture import save_camera_enabled
 from sentinelguard.core.event_store import EventStore
@@ -20,7 +21,7 @@ def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
     app.event_store = EventStore(tmp_path / "events.db")
     app.audio_manager = SimpleNamespace(settings_path=tmp_path / "settings.json")
-    app._alarm_logged = False
+    app._reset_alarm_session()
     app._photo_results = queue.Queue()
     app.sensor_health = dict.fromkeys(("usb", "power", "input", "motion"), "active")
     app._all_failed_logged = False
@@ -28,11 +29,10 @@ def make_app(tmp_path, motion_enabled=True, sensitivity="medium"):
     app.monitor_fault = False
     app.next_power_check = 0.0
     app.arming_after_id = None
-    app.alarm_manager = SimpleNamespace(alarm_active=True, start_alarm=Mock())
-    app.security_manager = Mock()
-    app.security_manager.is_armed = True
-    app.security_manager.pin_deadline = None
-    app.security_manager.check_pin_timeout.return_value = False
+    app.alarm_manager = SimpleNamespace(alarm_active=True, start_alarm=Mock(), stop_alarm=Mock())
+    app.security_manager = SecurityManager(app.alarm_manager)
+    app.security_manager.arm()
+    app.security_manager.check_pin_timeout = Mock(wraps=app.security_manager.check_pin_timeout)
     app.pin_manager = Mock()
     app._lock_pin_record = Mock()
     app._unlock_pin_record = Mock()
@@ -115,7 +115,7 @@ def test_tick_does_not_check_motion_when_disarmed(tmp_path):
 
 def test_tick_ignores_motion_while_pin_window_open(tmp_path):
     app = make_app(tmp_path)
-    app.security_manager.pin_deadline = 123.0
+    app.security_manager.handle_event("INPUT_DETECTED")
     app.motion_monitor.take_error.return_value = "Kamera açılamadı"
     app.tick()
     app.motion_monitor.check_motion.assert_not_called()
@@ -129,7 +129,7 @@ def test_motion_pending_during_pin_window_fires_after_window_clears(tmp_path):
     monitor = MotionMonitor(router)
     monitor._motion_flag.set()  # thread hareketi PIN suresi icinde gordu
     app.motion_monitor = monitor
-    app.security_manager.pin_deadline = 123.0
+    app.security_manager.handle_event("INPUT_DETECTED")
     app.tick()
     app.tick()
     router.handle_event.assert_not_called()
@@ -172,7 +172,7 @@ def test_alarm_photo_uses_motion_latest_frame_when_available(tmp_path):
     frame = object()
     app.motion_monitor.running = True
     app.motion_monitor.latest_frame.return_value = frame
-    app._record_alarm_start()
+    app._on_security_event(app.security_manager.handle_event("USB_CONNECTED"))
     args, kwargs = app.camera_capture.capture_async.call_args
     assert kwargs.get("frame") is frame
 
@@ -181,7 +181,7 @@ def test_alarm_photo_skips_second_camera_open_while_monitor_has_no_frame(tmp_pat
     app = make_app(tmp_path)
     app.motion_monitor.running = True
     app.motion_monitor.latest_frame.return_value = None
-    app._record_alarm_start()
+    app._on_security_event(app.security_manager.handle_event("USB_CONNECTED"))
     # Izleyici kamerayi tutuyor: kamerayi ikinci kez acmaya calisma
     app.camera_capture.capture_async.assert_not_called()
     app._drain_photo_results()
@@ -194,7 +194,7 @@ def test_alarm_photo_falls_back_to_normal_capture_when_monitor_not_running(
     app = make_app(tmp_path)
     app.motion_monitor.running = False
     app.motion_monitor.latest_frame.return_value = None
-    app._record_alarm_start()
+    app._on_security_event(app.security_manager.handle_event("USB_CONNECTED"))
     args, kwargs = app.camera_capture.capture_async.call_args
     assert kwargs.get("frame") is None
 
@@ -204,7 +204,7 @@ def test_alarm_photo_respects_camera_disabled_with_frame(tmp_path):
     save_camera_enabled(False, app.audio_manager.settings_path)
     app.motion_monitor.running = True
     app.motion_monitor.latest_frame.return_value = object()
-    app._record_alarm_start()
+    app._on_security_event(app.security_manager.handle_event("USB_CONNECTED"))
     app.camera_capture.capture_async.assert_not_called()
 
 
@@ -214,7 +214,7 @@ def test_app_tolerates_missing_motion_monitor(tmp_path):
     app.activate_protection()
     app.tick()
     app.stop_monitors()
-    app._record_alarm_start()
+    app._on_security_event(app.security_manager.handle_event("USB_CONNECTED"))
     assert "ARMED" in codes(app)
 
 

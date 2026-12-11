@@ -13,8 +13,6 @@ def app(tmp_path):
     app = make_app(tmp_path)
     app.set_arm_summary(True)
     app.power_monitor.enabled = True
-    app.security_manager.arm.side_effect = lambda: setattr(app.security_manager, "is_armed", True)
-    app.security_manager.disarm.side_effect = lambda: setattr(app.security_manager, "is_armed", False)
     return app
 
 
@@ -64,7 +62,8 @@ def test_pin_timeout_exception_remains_fail_closed(app):
     app.tick()
     app.tick()
     assert app.monitor_fault
-    assert codes(app).count("MONITOR_ERROR") == 1
+    messages = [e.message for e in app.get_recent_events() if e.code == "MONITOR_ERROR"]
+    assert messages == ["Sensör izleme hatası (alarm sirasinda)", "Sensör izleme hatası"]
     app.alarm_manager.start_alarm.assert_called_once()
     app.show_pin_window.assert_called_once()
 
@@ -236,7 +235,8 @@ def test_router_exception_starts_siren_and_keeps_sensor_active(app):
     app.tick()
     assert app.sensor_health["input"] == "active"
     assert "SENSOR_FAILED" not in codes(app)
-    assert codes(app).count("MONITOR_ERROR") == 1
+    messages = [e.message for e in app.get_recent_events() if e.code == "MONITOR_ERROR"]
+    assert messages == ["Sensör izleme hatası (alarm sirasinda)", "Sensör izleme hatası"]
     assert codes(app).count("ALARM_STARTED") == 1
     app.alarm_manager.start_alarm.assert_called_once()
     app.show_pin_window.assert_called_once()

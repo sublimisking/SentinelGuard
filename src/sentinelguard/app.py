@@ -6,9 +6,11 @@ burada kuruyoruz. Gercek Windows kilit ekrani saglamaz.
 
 import queue
 import time
+import winsound
 from tkinter import messagebox
 
-from sentinelguard.core.alarm_manager import AlarmManager
+from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
+from sentinelguard.core import alarm_sounds
 from sentinelguard.core.camera_capture import (
     CameraCapture,
     _read_settings,
@@ -73,18 +75,20 @@ class SecurityEventRouter:
             accepted = self.security_manager.handle_event(event_type)
             if accepted:
                 if self.on_security_event is not None:
-                    self.on_security_event(event_type)
-                self.on_event()
+                    self.on_security_event(accepted)
+                if accepted.kind != "FOLLOWUP":
+                    self.on_event()
         except Exception as error:
             raise AlarmDeliveryError(str(error)) from error
-        return accepted
+        return bool(accepted)
 
 
 class SentinelGuardApp:
     """Koruma oturumu, sensor dongusu ve pencerelerin yasam dongusu."""
 
-    def __init__(self, root, audio_manager, pin_manager, update_controller=None):
+    def __init__(self, root, audio_manager, pin_manager, update_controller=None, clock=time.monotonic):
         self.root = root
+        self._preview = None
         self.update_controller = update_controller
         self.audio_manager = audio_manager
         self.pin_manager = pin_manager
@@ -99,7 +103,7 @@ class SentinelGuardApp:
         self.summary_window = None
         self.summary_deadline = None
         self.closed = False
-        self._alarm_logged = False
+        self._reset_alarm_session()
 
         # Gecmis yazilamazsa guvenlik izlemesi durmamalidir.
         try:
@@ -120,11 +124,14 @@ class SentinelGuardApp:
         self.security_manager = SecurityManager(
             self.alarm_manager,
             pin_verifier=self._verify_pin,
+            clock=clock,
+            on_pin_check=self.check_pin_timeout,
         )
         self.pin_window = PinWindow(
             root,
             self.security_manager,
             on_disarmed=self.on_disarmed,
+            check_timeout=self.check_pin_timeout,
         )
         self.event_router = SecurityEventRouter(
             self.security_manager,
@@ -148,6 +155,9 @@ class SentinelGuardApp:
             on_arm=self.prepare_arm,
             on_audio_settings=self.open_audio_settings,
             on_pin_change=self.open_pin_change,
+            on_get_sound=self.get_sound,
+            on_set_sound=self.set_sound,
+            on_preview_sound=self.preview_sound,
             on_get_events=self.get_recent_events,
             on_get_last_alarm=self.get_last_alarm,
             on_request_pin=self.show_pin_window,
@@ -230,6 +240,29 @@ class SentinelGuardApp:
 
     def _settings_path(self):
         return getattr(self.audio_manager, "settings_path", None)
+
+    def get_sound(self, group):
+        return alarm_sounds.selected_path(self._settings_path() or default_settings_path(), group)
+
+    def set_sound(self, group, source):
+        if self.security_manager.is_armed or self.alarm_manager.alarm_active:
+            raise ValueError("Sesi değiştirmek için önce korumayı kapatın.")
+        alarm_sounds.set_sound(self._settings_path() or default_settings_path(), group, source)
+
+    def preview_sound(self, group):
+        if self.security_manager.is_armed or self.alarm_manager.alarm_active:
+            return
+        if self._preview and self._preview[0] == group and time.monotonic() < self._preview[1]:
+            try:
+                winsound.PlaySound(None, 0)
+            except RuntimeError:
+                pass
+            self._preview = None
+            return
+        path = self.get_sound(group) or get_alarm_sound_path()
+        seconds = alarm_sounds.duration(path)
+        winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        self._preview = (group, time.monotonic() + seconds)
 
     def get_arm_summary(self):
         ui = _read_settings(self._settings_path() or default_settings_path()).get("ui")
@@ -353,35 +386,96 @@ class SentinelGuardApp:
             except Exception as error:
                 print(f"PIN kaydı serbest bırakılamadı: {error}")
 
-    def _record_alarm_start(self, trigger=None):
-        if getattr(self, "_alarm_logged", False):
-            return
-        alarm_manager = getattr(self, "alarm_manager", None)
-        if alarm_manager is not None and getattr(alarm_manager, "alarm_active", False):
-            self._alarm_logged = True
-            self._alarm_trigger = trigger
-            self._log_event("ALARM_STARTED", "alarm", "Siren başlatıldı")
-            self._start_photo_capture()
+    EVENT_NAMES = {
+        "POWER_DISCONNECTED": "Şarj adaptörü çıkarıldı",
+        "USB_CONNECTED": "USB cihazı bağlandı",
+        "USB_DISCONNECTED": "USB cihazı çıkarıldı",
+        "INPUT_DETECTED": "Klavye veya fare müdahalesi algılandı",
+        "MOTION_DETECTED": "Cihaz hareketi algılandı",
+        "CAMERA_OBSTRUCTED": "Kamera kapatıldı (lens örtüldü)",
+        "PERSON_DETECTED": "Kişi algılandı",
+        "PIN_TIMEOUT": "PIN süresi doldu",
+        "MONITOR_ERROR": "Sensör izleme hatası",
+        "ALL_SENSORS_FAILED": "Tüm etkin sensörler kapandı",
+    }
 
-    def _on_security_event(self, event_type):
-        names = {
-            "POWER_DISCONNECTED": "Şarj adaptörü çıkarıldı",
-            "USB_CONNECTED": "USB cihazı bağlandı",
-            "USB_DISCONNECTED": "USB cihazı çıkarıldı",
-            "INPUT_DETECTED": "Klavye veya fare müdahalesi algılandı",
-            "MOTION_DETECTED": "Cihaz hareketi algılandı",
-            "CAMERA_OBSTRUCTED": "Kamera kapatıldı (lens örtüldü)",
-            "PERSON_DETECTED": "Kişi algılandı",
-        }
-        message = names.get(event_type, event_type)
+    def _reset_alarm_session(self):
+        self._alarm_logged = False
+        self._session_sound = None
+        self._last_attempt = float("-inf")
+        self._active_since = None
+        self._recovered = False
+        self._issue_codes = set()
+        self._followups = {}
+
+    def _alarm_issue(self, code, message):
+        if code not in self._issue_codes:
+            self._issue_codes.add(code)
+            self._log_event(code, "alarm", message)
+
+    def _try_start_siren(self):
+        if self._last_attempt == float("-inf"):
+            group = alarm_sounds.CAUSE_GROUP.get(self.security_manager.alarm_cause)
+            self._session_sound = self.get_sound(group)
+        self._last_attempt = self.security_manager.clock()
+        self._active_since = None
+        try:
+            if self._session_sound is None:
+                self.alarm_manager.start_alarm()
+            else:
+                self.alarm_manager.start_alarm(self._session_sound)
+        except Exception as error:
+            self._alarm_issue("ALARM_FAILED", "Siren başlatılamadı")
+            print(f"Alarm başlatma hatası: {error}")
+            return
+        # İş parçacığı başladı. Ses donanımı hataları drain_issues ile kaydedilir.
+        if not self._alarm_logged:
+            self._alarm_logged = True
+            cause = self.EVENT_NAMES[self.security_manager.alarm_cause]
+            self._log_event("ALARM_STARTED", "alarm", f"Siren başlatıldı: {cause}")
+
+    def _check_siren(self):
+        if not self.security_manager.alarm_cause:
+            return
+        now = self.security_manager.clock()
+        if self.alarm_manager.alarm_active:
+            if self._active_since is None:
+                self._active_since = now
+            elif not self._recovered and now - self._active_since >= 2:
+                self._recovered = True
+                self._issue_codes.clear()
+        else:
+            self._active_since = None
+            self._recovered = False
+            if now - self._last_attempt >= 2:
+                self._try_start_siren()
+
+    def check_pin_timeout(self):
+        self._on_security_event(self.security_manager.check_pin_timeout())
+
+    def _on_security_event(self, decision):
+        if not decision:
+            return
+        event_type = decision.event
+        message = self.EVENT_NAMES[event_type]
         if event_type in ("MOTION_DETECTED", "CAMERA_OBSTRUCTED"):
             info = getattr(
                 getattr(self, "motion_monitor", None), "last_trigger_info", None
             )
             if isinstance(info, str):
                 message = f"{message} ({info})"
-        self._log_event(event_type, "security", message)
-        self._record_alarm_start(event_type)
+        if decision.kind == "FOLLOWUP":
+            now = self.security_manager.clock()
+            if now - self._followups.get(event_type, float("-inf")) < 5:
+                return
+            self._followups[event_type] = now
+            message += " (alarm sirasinda)"
+        category = {"PIN_TIMEOUT": "alarm", "ALL_SENSORS_FAILED": "alarm",
+                    "MONITOR_ERROR": "system"}.get(event_type, "security")
+        self._log_event(event_type, category, message)
+        if decision.kind == "ALARM":
+            self._try_start_siren()
+            self._start_photo_capture()
 
     # --- Guncelleme ---
 
@@ -524,9 +618,15 @@ class SentinelGuardApp:
         self.arming_after_id = self.root.after(3000, self.activate_protection)
 
     def activate_protection(self):
+        if getattr(self, "_preview", None):
+            try:
+                winsound.PlaySound(None, 0)
+            except RuntimeError:
+                pass
+            self._preview = None
         self.arming_after_id = None
         self.monitor_fault = False
-        self._alarm_logged = False
+        self._reset_alarm_session()
 
         self.sensor_health = {}
         self._motion_unavailable_logged = False
@@ -633,12 +733,9 @@ class SentinelGuardApp:
             self._log_event("SENSOR_FAILED", "system", f"{SENSOR_NAMES[name]} izleme hata nedeniyle kapatıldı")
 
     def _handle_delivery_failure(self, error):
-        if self.monitor_fault:
-            return
         self.monitor_fault = True
         print(f"SentinelGuard izleme hatası: {error}")
-        self._log_event("MONITOR_ERROR", "system", "Sensör izleme hatası")
-        self._start_fault_alarm()
+        self._fault_event("MONITOR_ERROR")
 
     def _poll_sensor(self, name):
         if name == "usb":
@@ -659,13 +756,11 @@ class SentinelGuardApp:
                 self.sensor_health[name] = "active"
                 self.status_var.set("Koruma aktif. Kaldırma alarmı hazır.")
 
-    def _start_fault_alarm(self):
-        try:
-            self.alarm_manager.start_alarm()
-            self._record_alarm_start()
-        except Exception as error:
-            self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
-            print(f"Alarm başlatma hatası: {error}")
+    def _fault_event(self, code):
+        decision = self.security_manager.handle_event(code)
+        self._on_security_event(decision)
+        if decision.kind != "ALARM":
+            return
         try:
             self.show_pin_window()
         except Exception as error:
@@ -677,6 +772,17 @@ class SentinelGuardApp:
                 self.summary_window.grab_release()
             self.pin_window.show()
 
+    def _drain_alarm_issues(self):
+        try:
+            drain_alarm_issues = getattr(
+                getattr(self, "alarm_manager", None), "drain_issues", None
+            )
+            if drain_alarm_issues is not None:
+                for code, message in drain_alarm_issues():
+                    self._alarm_issue(code, message)
+        except Exception as error:
+            print(f"Alarm kayıtları işlenemedi: {error}")
+
     def tick(self):
         if self.closed:
             return
@@ -687,15 +793,7 @@ class SentinelGuardApp:
             except Exception as error:
                 print(f"Fotoğraf sonuçları işlenemedi: {error}")
 
-            try:
-                drain_alarm_issues = getattr(
-                    getattr(self, "alarm_manager", None), "drain_issues", None
-                )
-                if drain_alarm_issues is not None:
-                    for code, message in drain_alarm_issues():
-                        self._log_event(code, "alarm", message)
-            except Exception as error:
-                print(f"Alarm kayıtları işlenemedi: {error}")
+            self._drain_alarm_issues()
 
             deadline = getattr(self, "summary_deadline", None)
             if deadline is not None and time.monotonic() >= deadline:
@@ -715,12 +813,10 @@ class SentinelGuardApp:
                     state in WATCHING for state in self.sensor_health.values()
                 ):
                     self._all_failed_logged = True
-                    self._log_event("ALL_SENSORS_FAILED", "alarm", "Tüm etkin sensörler kapandı")
-                    self._start_fault_alarm()
+                    self._fault_event("ALL_SENSORS_FAILED")
                 try:
-                    if self.security_manager.check_pin_timeout():
-                        self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
-                        self._record_alarm_start("INPUT_DETECTED")
+                    self.check_pin_timeout()
+                    self._check_siren()
                 except Exception as error:
                     self._handle_delivery_failure(error)
             window = getattr(self, "main_window", None)
@@ -728,9 +824,10 @@ class SentinelGuardApp:
                 armed = self.security_manager.is_armed
                 alarm_active = armed and self.alarm_manager.alarm_active
                 health = self.sensor_health if armed else self._last_sensor_health
+                trigger = self.security_manager.alarm_cause if alarm_active else None
                 window.set_protection_state(
                     armed, alarm_active, health,
-                    getattr(self, "_alarm_trigger", None) if alarm_active else None,
+                    "INPUT_DETECTED" if trigger == "PIN_TIMEOUT" else trigger,
                 )
         finally:
             if not self.closed:
@@ -760,7 +857,8 @@ class SentinelGuardApp:
                 print(f"Özet penceresi kapatılamadı: {error}")
         self._log_event("DISARMED", "system", "Koruma PIN ile kapatıldı")
         self._unlock_pin_record()
-        self._alarm_logged = False
+        self._drain_alarm_issues()
+        self._reset_alarm_session()
         self.stop_monitors()
         self.monitor_fault = False
         failed = [SENSOR_NAMES[name] for name, state in self.sensor_health.items() if state == "failed"]

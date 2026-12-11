@@ -9,6 +9,8 @@ import winsound
 import comtypes
 from pycaw.pycaw import AudioUtilities
 
+from .alarm_sounds import validate_pcm_wav
+
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ class AlarmManager:
             except queue.Empty:
                 return issues
 
-    def start_alarm(self):
+    def start_alarm(self, sound_path=None):
         with self._lock:
             if (
                 self.alarm_thread
@@ -59,11 +61,16 @@ class AlarmManager:
 
             self.alarm_thread = threading.Thread(
                 target=self._play_alarm,
-                args=(self.stop_event,),
+                args=(self.stop_event, sound_path),
                 daemon=False,
                 name="SentinelGuardAlarm"
             )
-            self.alarm_thread.start()
+            try:
+                self.alarm_thread.start()
+            except Exception:
+                self.alarm_thread = None
+                self.alarm_active = False
+                raise
 
         logger.info("Alarm başlatıldı")
 
@@ -73,12 +80,13 @@ class AlarmManager:
         except Exception:
             self._record_issue("ALARM_RESTORE_FAILED", message)
 
-    def _play_alarm(self, stop_event):
+    def _play_alarm(self, stop_event, sound_path=None):
         volume = None
         old_volume = None
         old_mute = None
         monitor_volume = False
         com_initialized = False
+        candidate_failures = []
 
         try:
             try:
@@ -119,24 +127,34 @@ class AlarmManager:
                 return
 
             wav_playing = False
-            try:
-                sound_path = get_alarm_sound_path()
-                if not sound_path.is_file():
-                    raise FileNotFoundError
+            packaged = get_alarm_sound_path()
+            candidates = [sound_path, packaged] if sound_path is not None else [packaged]
+            for index, candidate in enumerate(candidates):
                 if stop_event.is_set():
                     return
-                winsound.PlaySound(
-                    str(sound_path),
-                    winsound.SND_FILENAME
-                    | winsound.SND_ASYNC
-                    | winsound.SND_LOOP
-                    | winsound.SND_NODEFAULT
-                )
-                wav_playing = True
-            except FileNotFoundError:
-                self._record_issue("ALARM_DEGRADED", "Siren dosyası bulunamadı")
-            except Exception:
-                self._record_issue("ALARM_DEGRADED", "Siren dosyası çalınamadı")
+                is_custom = sound_path is not None and index == 0
+                try:
+                    if is_custom:
+                        validate_pcm_wav(candidate)
+                    elif not Path(candidate).is_file():
+                        raise FileNotFoundError
+                    winsound.PlaySound(
+                        str(candidate), winsound.SND_FILENAME | winsound.SND_ASYNC
+                        | winsound.SND_LOOP | winsound.SND_NODEFAULT
+                    )
+                    wav_playing = True
+                    break
+                except Exception as error:
+                    if is_custom:
+                        message = "Özel alarm sesi çalınamadı"
+                    elif isinstance(error, FileNotFoundError):
+                        message = "Siren dosyası bulunamadı"
+                    else:
+                        message = "Siren dosyası çalınamadı"
+                    candidate_failures.append(message)
+
+            if candidate_failures:
+                self._record_issue("ALARM_DEGRADED", ". ".join(candidate_failures))
 
             frequencies = cycle((2500, 1800))
             use_message_beep = False

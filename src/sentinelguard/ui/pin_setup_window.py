@@ -1,8 +1,10 @@
 
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
 from sentinelguard.core.pin_manager import check_pin_strength
 from sentinelguard.ui.theme import entry as pin_field
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
@@ -12,6 +14,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
     def __init__(self, parent, pin_manager):
         super().__init__(parent)
+        apply_window_icon(self)
 
         self.pin_manager = pin_manager
         self.created = False
@@ -21,7 +24,7 @@ class PinSetupWindow(ctk.CTkToplevel):
         self.confirm_visible = False
 
         self.withdraw()
-        self.title("SentinelGuard | PIN Kurulumu")
+        self.title(t("pin_setup.title"))
         self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
 
@@ -57,14 +60,14 @@ class PinSetupWindow(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             panel,
-            text="Güvenlik PIN'inizi oluşturun",
+            text=t("pin_setup.heading"),
             font=font(15, "semibold"),
             text_color=TEXT
         ).pack(pady=(8, 6))
 
         ctk.CTkLabel(
             panel,
-            text="6-12 haneli bir PIN belirleyin.",
+            text=t("pin_setup.hint"),
             text_color=MUTED
         ).pack(pady=(0, 22))
 
@@ -82,7 +85,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             pin_row,
             width=270,
             height=44,
-            placeholder_text="Yeni PIN",
+            placeholder_text=t("pin.new"),
             show="*",
         )
 
@@ -93,7 +96,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
         self.pin_show_button = ctk.CTkButton(
             pin_row,
-            text="Göster",
+            text=t("common.show"),
             width=72,
             height=44,
             **button_style(),
@@ -116,7 +119,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             confirm_row,
             width=270,
             height=44,
-            placeholder_text="PIN'i tekrar girin",
+            placeholder_text=t("pin_setup.confirm_placeholder"),
             show="*",
         )
 
@@ -127,7 +130,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
         self.confirm_show_button = ctk.CTkButton(
             confirm_row,
-            text="Göster",
+            text=t("common.show"),
             width=72,
             height=44,
             **button_style(),
@@ -154,7 +157,7 @@ class PinSetupWindow(ctk.CTkToplevel):
 
         ctk.CTkButton(
             panel,
-            text="PIN Oluştur",
+            text=t("pin_setup.create"),
             width=350,
             height=44,
             **button_style("primary"),
@@ -182,7 +185,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             self.pin_entry.configure(show="")
 
             self.pin_show_button.configure(
-                text="Gizle"
+                text=t("common.hide")
             )
 
         else:
@@ -190,7 +193,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             self.pin_entry.configure(show="*")
 
             self.pin_show_button.configure(
-                text="Göster"
+                text=t("common.show")
             )
 
     # ======================================
@@ -206,7 +209,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             self.confirm_entry.configure(show="")
 
             self.confirm_show_button.configure(
-                text="Gizle"
+                text=t("common.hide")
             )
 
         else:
@@ -214,7 +217,7 @@ class PinSetupWindow(ctk.CTkToplevel):
             self.confirm_entry.configure(show="*")
 
             self.confirm_show_button.configure(
-                text="Göster"
+                text=t("common.show")
             )
 
     # ======================================
@@ -240,7 +243,7 @@ class PinSetupWindow(ctk.CTkToplevel):
         if pin != confirmation:
 
             self.feedback.configure(
-                text="PIN'ler eşleşmiyor."
+                text=t("pin_setup.mismatch")
             )
             return
 

@@ -4,6 +4,7 @@ import queue
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from sentinelguard.core import protection_state
 from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.app import SentinelGuardApp
 from sentinelguard.core.camera_capture import save_camera_enabled
@@ -226,3 +227,46 @@ def test_motion_settings_roundtrip(tmp_path):
     assert load_motion_enabled(path) is True
     assert load_motion_sensitivity(path) == "high"
     assert app.get_motion_settings() == (True, "high")
+
+
+def test_restore_uses_normal_activation_and_pin_disarm(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.disarm()
+    protection_state.write_state(True)
+    app.restore_protection()
+    assert app.security_manager.is_armed
+    app.motion_monitor.start_session.assert_called_once()
+    assert "PROTECTION_RESTORED" in codes(app)
+    assert "Koruma önceki oturumdan geri yüklendi" in app.status_var.set.call_args.args[0]
+    app.security_manager.disarm()
+    app.on_disarmed()
+    assert protection_state.read_state() is False
+
+
+def test_restore_corrupt_state(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.disarm()
+    protection_state.default_path().write_bytes(b"broken")
+    app.restore_protection()
+    assert app.security_manager.is_armed
+    assert "PROTECTION_STATE_CORRUPT" in codes(app)
+    assert protection_state.read_state() is True
+
+
+def test_restore_skips_missing_and_disarmed_state(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.disarm()
+    app.restore_protection()
+    protection_state.write_state(False)
+    app.restore_protection()
+    assert not app.security_manager.is_armed
+    app.motion_monitor.start_session.assert_not_called()
+
+
+def test_write_failure_keeps_protection_and_logs_generic_event(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    monkeypatch.setattr(protection_state, "write_state", Mock(side_effect=OSError("private")))
+    app.activate_protection()
+    assert app.security_manager.is_armed
+    record = next(event for event in app.event_store.recent() if event.code == "PROTECTION_STATE_WRITE_FAILED")
+    assert record.message == "Koruma durumu kaydedilemedi"

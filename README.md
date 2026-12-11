@@ -8,16 +8,16 @@ A Windows laptop security application for libraries, cafés, and shared workspac
 - Mouse and keyboard activity monitoring
 - PIN-protected alarm deactivation
 - Customizable alarm audio output
-- Alarm photo: one camera photo is taken when the alarm starts
-- Lift alarm: while protection is armed, the camera watches for the laptop being picked up and or its lens being covered, and sounds the siren (sensitivity: Low / Medium / High)
+- Alarm photo: one camera photo is taken when the alarm starts (off by default; enable in Settings)
+- Lift alarm (off by default; enable in Settings): while protection is armed, the camera watches for the laptop being picked up and or its lens being covered, and sounds the siren (sensitivity: Low / Medium / High)
 - Local security event history (last 10 events) and a Photos tab
-- Automatic updates from GitHub with SHA256 verification
+- Automatic updates from GitHub with ed25519 signature + SHA256 verification (see docs/RELEASE-SIGNING.md)
 
 ## Privacy
 SentinelGuard works entirely on your computer. It has no accounts, no analytics, and no cloud service.
 
-- **Alarm photos** are taken only when an alarm starts, and only if the camera option is on (Settings > Alarm Photo; on by default). Apart from the lift alarm below, the camera is not used at any other time.
-- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, on by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Because a dark or blank image counts as a covered lens, the siren also sounds if the room lights go completely off; SentinelGuard is designed for well-lit places such as libraries and cafes. Only the alarm photo described above is stored locally.
+- **Alarm photos** are taken only when an alarm starts, and only if the camera option is on (Settings > Alarm Photo; off by default). Apart from the lift alarm below, the camera is not used at any other time.
+- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, off by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Because a dark or blank image counts as a covered lens, the siren also sounds if the room lights go completely off; SentinelGuard is designed for well-lit places such as libraries and cafes. Only the alarm photo described above is stored locally.
 - Photos are saved locally in `%LOCALAPPDATA%\SentinelGuard\captures`. They are never uploaded or sent anywhere.
 - At most **5 photos** are kept. When a sixth is taken, the oldest is deleted automatically.
 - You can view and delete photos at any time in the **Photos** tab.
@@ -32,3 +32,5 @@ Download the latest `SentinelGuard-vX.Y.Z-Setup.exe` from the [Releases](https:/
 
 ## Important
 SentinelGuard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
+
+See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for what SentinelGuard does and does not protect against.

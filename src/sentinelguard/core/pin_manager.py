@@ -7,6 +7,8 @@ import tempfile
 
 from pathlib import Path
 
+from sentinelguard.core.i18n import t
+
 
 class PinStorageError(RuntimeError):
     """PIN kaydi bozuk veya okunamiyor."""
@@ -18,10 +20,15 @@ COMMON_PINS = frozenset({
     "789456", "456123", "654123", "102030", "121314", "112211",
 })
 
-WEAK_PIN_MESSAGE = (
-    "Bu PIN tahmin edilmesi çok kolay (ör. 123456, 111111 veya 121212). "
-    "Lütfen daha rastgele bir PIN seçin."
-)
+def weak_pin_message() -> str:
+    return t("pin.weak")
+
+
+def __getattr__(name):
+    # Eski sabit ad: kullanildiginda secili dille hesaplanir.
+    if name == "WEAK_PIN_MESSAGE":
+        return weak_pin_message()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def check_pin_strength(pin):
@@ -31,7 +38,7 @@ def check_pin_strength(pin):
     cagrilmaz, boylece eski kullanicilar kilitlenmez.
     """
     if not isinstance(pin, str) or not pin.isdigit():
-        raise ValueError(WEAK_PIN_MESSAGE)
+        raise ValueError(weak_pin_message())
 
     digits = [int(char) for char in pin]
     steps = {(b - a) % 10 for a, b in zip(digits, digits[1:])}
@@ -43,7 +50,7 @@ def check_pin_strength(pin):
     )
 
     if steps in ({1}, {9}) or repeating or pin in COMMON_PINS:
-        raise ValueError(WEAK_PIN_MESSAGE)
+        raise ValueError(weak_pin_message())
 
 
 class PinManager:
@@ -95,9 +102,7 @@ class PinManager:
             or not pin.isdigit()
             or not cls.MIN_PIN_LENGTH <= len(pin) <= cls.MAX_PIN_LENGTH
         ):
-            raise ValueError(
-                "PIN 6-12 haneli ve yalnizca rakamlardan olusmali."
-            )
+            raise ValueError(t("pin.length_error"))
 
     def _create_record(self, pin):
 
@@ -179,9 +184,7 @@ class PinManager:
             KeyError,
             UnicodeError
         ) as error:
-            raise PinStorageError(
-                "PIN kaydi okunamadi veya bozuk."
-            ) from error
+            raise PinStorageError(t("pin.storage_error")) from error
 
     def set_pin(self, pin):
 

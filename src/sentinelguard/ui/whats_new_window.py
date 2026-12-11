@@ -2,6 +2,8 @@
 
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BORDER, CARD, MUTED, TEXT, center_window, LAYER_1, font, button_style,
 )
@@ -10,7 +12,8 @@ from sentinelguard.ui.theme import (
 class WhatsNewWindow(ctk.CTkToplevel):
     def __init__(self, parent, version, items):
         super().__init__(parent)
-        self.title("SentinelGuard | Yenilikler")
+        apply_window_icon(self)
+        self.title(t("whats_new.title"))
         self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
@@ -20,7 +23,7 @@ class WhatsNewWindow(ctk.CTkToplevel):
         )
         panel.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
-            panel, text=f"Yenilikler  ·  v{version}", text_color=TEXT,
+            panel, text=t("whats_new.heading", version=version), text_color=TEXT,
             font=font(23, "semibold"),
         ).pack(anchor="w", padx=24, pady=(22, 10))
 
@@ -42,7 +45,7 @@ class WhatsNewWindow(ctk.CTkToplevel):
             ).pack(anchor="w", padx=18, pady=(0, 14))
 
         ctk.CTkButton(
-            panel, text="Tamam", height=36, command=self.close, **button_style("primary"),
+            panel, text=t("common.ok"), height=36, command=self.close, **button_style("primary"),
         ).pack(anchor="e", padx=24, pady=(10, 20))
 
         self.protocol("WM_DELETE_WINDOW", self.close)

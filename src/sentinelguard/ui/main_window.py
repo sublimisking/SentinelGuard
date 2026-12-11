@@ -9,48 +9,44 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
+from sentinelguard.core import event_text, i18n
 from sentinelguard.core.alarm_sounds import GROUPS
+from sentinelguard.core.i18n import t
 
 import customtkinter as ctk
 
 from sentinelguard.core.camera_capture import make_png_base64
 from sentinelguard.updates.version_manager import APP_VERSION
 
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER, TEXT, MUTED, LAYER_1, LAYER_2,
     LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style, asset_path,
 )
 
-# Guncel surumun yenilikleri: (baslik, aciklama)
-WHATS_NEW = (
-    (
-        "Yeni logo",
-        "SentinelGuard'ın baykuş logosu uygulama ikonu, pencere ve kenar menüde kullanılıyor.",
-    ),
-    (
-        "Yeni görünüm",
-        "Uygulama baştan tasarlandı: gece mavisi tema, yeni yazı tipi ve sade bir düzen.",
-    ),
-    (
-        "Sensörler bir bakışta",
-        "Ana sayfada her sensörün hazır, izleniyor ya da kapalı olduğu görünür. "
-        "Alarmı tetikleyen sensör vurgulanır.",
-    ),
-    (
-        "Sade güncelleme bildirimi",
-        "Yeni sürüm hazır olduğunda kenar menünün altında küçük bir kart çıkar.",
-    ),
-    (
-        "Son alarm",
-        "Ana sayfanın altında son alarmın zamanı görünür.",
-    ),
-)
+WHATS_NEW_COUNT = 7
 
-MOTION_LIGHT_WARNING = (
-    "Dikkat: Ortam ışıkları tamamen kapanır ya da kameranın önü örtülürse "
-    "görüntü kararır ve siren çalar. SentinelGuard kütüphane ve kafe gibi "
-    "iyi aydınlatılmış yerler için tasarlandı."
-)
+
+def whats_new_items():
+    """Guncel surumun yenilikleri: (baslik, aciklama), secili dilde."""
+    return tuple(
+        (t(f"whats_new.{number}.title"), t(f"whats_new.{number}.body"))
+        for number in range(1, WHATS_NEW_COUNT + 1)
+    )
+
+
+def motion_light_warning():
+    return t("settings.motion.warning")
+
+
+def __getattr__(name):
+    # Eski sabit adlari import aninda degil, kullanildiginda secili dille hesaplanir.
+    if name == "WHATS_NEW":
+        return whats_new_items()
+    if name == "MOTION_LIGHT_WARNING":
+        return motion_light_warning()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 EVENT_BG = LAYER_3
 
@@ -64,11 +60,12 @@ SENSOR_TRIGGERS = {
     "PERSON_DETECTED": "cover",
 }
 
+# Sensor durumu -> i18n anahtari.
 SENSOR_OFF = {
-    "off_disabled": "kapalı",
-    "off_no_battery": "batarya yok",
-    "off_no_adapter": "adaptör yok",
-    "failed": "sensör hatası",
+    "off_disabled": "card.off.off_disabled",
+    "off_no_battery": "card.off.off_no_battery",
+    "off_no_adapter": "card.off.off_no_adapter",
+    "failed": "card.off.failed",
 }
 
 
@@ -88,6 +85,8 @@ class MainWindow(ctk.CTkFrame):
         on_set_motion_settings=None,
         on_check_update=None,
         on_install_update=None,
+        on_get_language=None,
+        on_set_language=None,
         on_get_arm_summary=None,
         on_set_arm_summary=None,
         on_request_pin=None,
@@ -120,10 +119,12 @@ class MainWindow(ctk.CTkFrame):
         self._photo_refs = []
         self.on_check_update = on_check_update
         self.on_install_update = on_install_update
-        self.update_status_var = ctk.StringVar(value="Henüz kontrol edilmedi.")
+        self.on_get_language = on_get_language
+        self.on_set_language = on_set_language
+        self.update_status_var = ctk.StringVar(value=t("update.not_checked"))
 
         # app.py bu iki alani kullanir.
-        self.status_var = ctk.StringVar(value="Koruma kapalı.")
+        self.status_var = ctk.StringVar(value=t("status.disabled"))
         self.arm_button = None
 
         self.pages = {}
@@ -159,11 +160,11 @@ class MainWindow(ctk.CTkFrame):
         ).pack(side="left", padx=(10, 0))
 
         for key, name in (
-            ("whatsnew", "Yenilikler"),
-            ("home", "Ana Sayfa"),
-            ("events", "Olay Geçmişi"),
-            ("photos", "Fotoğraflar"),
-            ("settings", "Ayarlar"),
+            ("whatsnew", t("nav.whatsnew")),
+            ("home", t("nav.home")),
+            ("events", t("nav.events")),
+            ("photos", t("nav.photos")),
+            ("settings", t("nav.settings")),
         ):
             button = ctk.CTkButton(
                 sidebar,
@@ -194,7 +195,7 @@ class MainWindow(ctk.CTkFrame):
         )
         self.update_version.pack(anchor="w", padx=10, pady=(8, 2))
         ctk.CTkButton(
-            self.update_card, text="Güncelle", height=30,
+            self.update_card, text=t("update.button"), height=30,
             **button_style(), command=lambda: self.show_page("settings"),
         ).pack(fill="x", padx=10, pady=(0, 10))
 
@@ -282,11 +283,11 @@ class MainWindow(ctk.CTkFrame):
             sensor_frame.grid_columnconfigure(column, weight=1, uniform="sensor")
 
         sensors = (
-            ("power", "Güç"),
-            ("usb", "USB"),
-            ("input", "Giriş"),
-            ("lift", "Kaldırma"),
-            ("cover", "Kamera"),
+            ("power", t("sensor.power")),
+            ("usb", t("sensor.usb")),
+            ("input", t("sensor.input")),
+            ("lift", t("card.lift")),
+            ("cover", t("card.cover")),
         )
         self._sensor_labels = {}
         for index, (key, name) in enumerate(sensors):
@@ -328,7 +329,9 @@ class MainWindow(ctk.CTkFrame):
 
     def _refresh_home_feedback(self, *_):
         text = self.status_var.get()
-        if text in ("Koruma kapalı.", "Koruma kapatıldı.") or text.startswith("Koruma aktif."):
+        if text in (t("status.disabled"), t("status.disarmed")) or text.startswith(
+            t("status.active") + "."
+        ):
             self.home_feedback.pack_forget()
         else:
             self.home_feedback.pack(side="bottom", anchor="w")
@@ -342,22 +345,16 @@ class MainWindow(ctk.CTkFrame):
         for button, callback in self._sound_buttons:
             button.configure(state="normal" if callback and not (armed or alarm_active) else "disabled")
         if alarm_active:
-            status, title = "Alarm çalıyor", "SİREN AKTİF"
-            description, action = "Güvenlik doğrulaması gerekiyor", "Kilidi Aç"
+            status, title = t("home.alarm.status"), t("pin.siren_active")
+            description, action = t("pin.verification_required"), t("pin.unlock")
         elif armed:
-            status, title = "Koruma devrede", "Koruma açık"
-            description = (
-                "Fare, klavye ya da hareket algılanır ve PIN girilmezse siren çalar, "
-                "kamera fotoğraf çeker."
-            )
-            action = "Korumayı kapat"
+            status, title = t("home.armed.status"), t("home.armed.title")
+            description = t("home.armed.description")
+            action = t("home.armed.action")
         else:
-            status, title = "Koruma devre dışı", "Koruma kapalı"
-            description = (
-                "Bilgisayarın başından kalkarken korumayı aç. PIN girilmezse siren çalar, "
-                "kamera fotoğraf çeker."
-            )
-            action = "Korumayı aç"
+            status, title = t("home.disabled.status"), t("home.disabled.title")
+            description = t("home.disabled.description")
+            action = t("home.disabled.action")
 
         panel_color = LAYER_4 if armed or alarm_active else LAYER_3
         dot_color = DANGER if alarm_active else PRIMARY if armed else MUTED
@@ -394,7 +391,10 @@ class MainWindow(ctk.CTkFrame):
             timestamp = datetime.fromisoformat(occurred_at).strftime("%d.%m.%Y %H:%M")
         except (ValueError, TypeError):
             timestamp = str(occurred_at)
-        self.last_alarm_label.configure(text=f"Son alarm · {timestamp} · {message}")
+        self.last_alarm_label.configure(text=t(
+            "home.last_alarm", time=timestamp,
+            message=event_text.localize_stored(message),
+        ))
         self.last_alarm_row.pack(side="bottom", fill="x")
 
     def _last_alarm_from_recent_events(self):
@@ -411,12 +411,12 @@ class MainWindow(ctk.CTkFrame):
         toolbar.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
-            toolbar, text="Son 10 olay",
+            toolbar, text=t("events.header"),
             font=font(14, "semibold"), text_color=TEXT,
         ).pack(side="left", padx=14, pady=10)
 
         ctk.CTkButton(
-            toolbar, text="Yenile", width=90, height=34,
+            toolbar, text=t("common.refresh"), width=90, height=34,
             **button_style("primary"),
             command=self.refresh_events,
         ).pack(side="right", padx=10, pady=8)
@@ -425,7 +425,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             page,
-            text="Kayıtlar bu bilgisayarda saklanır. PIN değerleri kaydedilmez.",
+            text=t("events.footer"),
             font=font(11), text_color=MUTED,
         ).pack(anchor="w", pady=(10, 0))
 
@@ -454,18 +454,19 @@ class MainWindow(ctk.CTkFrame):
         try:
             records = self.on_get_events()
         except Exception as error:
-            self._show_list_notice(self._events_notice, f"Olay geçmişi okunamadı: {error}", DANGER)
+            self._show_list_notice(self._events_notice, t("events.read_error", error=error), DANGER)
             return
 
         if not records:
-            self._show_list_notice(self._events_notice, "Henüz kaydedilmiş güvenlik olayı yok.")
+            self._show_list_notice(self._events_notice, t("events.empty"))
             return
 
+        event_labels = {"PROTECTION_RESTORED": t("events.label.protection_restored")}
         category_names = {
-            "security": "GÜVENLİK",
-            "alarm": "ALARM",
-            "auth": "PIN",
-            "system": "SİSTEM",
+            "security": t("events.cat.security"),
+            "alarm": t("events.cat.alarm"),
+            "auth": t("events.cat.auth"),
+            "system": t("events.cat.system"),
         }
         category_colors = {
             "security": PRIMARY,
@@ -485,7 +486,7 @@ class MainWindow(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 header,
-                text=category_names.get(event.category, "OLAY"),
+                text=event_labels.get(event.code, category_names.get(event.category, t("events.cat.other"))),
                 font=font(10, "semibold"),
                 text_color=category_colors.get(event.category, MUTED),
             ).pack(side="left")
@@ -503,7 +504,7 @@ class MainWindow(ctk.CTkFrame):
             ).pack(side="right")
 
             ctk.CTkLabel(
-                item, text=event.message,
+                item, text=event_text.localize_stored(event.message),
                 font=font(13), text_color=TEXT,
                 anchor="w", justify="left", wraplength=470,
             ).pack(fill="x", padx=14, pady=(0, 12))
@@ -519,7 +520,7 @@ class MainWindow(ctk.CTkFrame):
         )
         if encoded is None:
             ctk.CTkLabel(
-                item, text="Fotoğraf silinmiş veya açılamıyor.",
+                item, text=t("photos.missing"),
                 font=font(11), text_color=MUTED, anchor="w",
             ).pack(fill="x", padx=14, pady=(0, 12))
             return
@@ -537,7 +538,8 @@ class MainWindow(ctk.CTkFrame):
         if encoded is None:
             return
         window = ctk.CTkToplevel(self)
-        window.title("Alarm Fotoğrafı")
+        window.title(t("photos.viewer_title"))
+        apply_window_icon(window)
         window.configure(fg_color=LAYER_1)
         image = tk.PhotoImage(data=encoded)
         label = tk.Label(window, image=image, bd=0)
@@ -553,12 +555,12 @@ class MainWindow(ctk.CTkFrame):
         toolbar.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
-            toolbar, text="Alarm fotoğrafları (en fazla 5)",
+            toolbar, text=t("photos.header"),
             font=font(14, "semibold"), text_color=TEXT,
         ).pack(side="left", padx=14, pady=10)
 
         ctk.CTkButton(
-            toolbar, text="Yenile", width=90, height=34,
+            toolbar, text=t("common.refresh"), width=90, height=34,
             **button_style("primary"),
             command=self.refresh_photos,
         ).pack(side="right", padx=10, pady=8)
@@ -567,7 +569,7 @@ class MainWindow(ctk.CTkFrame):
 
         ctk.CTkLabel(
             page,
-            text="Fotoğraflar yalnızca bu bilgisayarda saklanır.",
+            text=t("photos.footer"),
             font=font(11), text_color=MUTED,
         ).pack(anchor="w", pady=(10, 0))
 
@@ -581,11 +583,11 @@ class MainWindow(ctk.CTkFrame):
         try:
             photos = list(self.on_list_photos())
         except Exception as error:
-            self._show_list_notice(self._photos_notice, f"Fotoğraflar okunamadı: {error}", DANGER)
+            self._show_list_notice(self._photos_notice, t("photos.read_error", error=error), DANGER)
             return
 
         if not photos:
-            self._show_list_notice(self._photos_notice, "Henüz alarm fotoğrafı yok.")
+            self._show_list_notice(self._photos_notice, t("photos.empty"))
             return
 
         for photo in photos:
@@ -617,7 +619,7 @@ class MainWindow(ctk.CTkFrame):
             thumb.bind("<Button-1>", lambda _e, p=photo: self.open_photo(p))
         else:
             thumb = ctk.CTkLabel(
-                item, text="Önizleme yok", text_color=MUTED, width=150
+                item, text=t("photos.no_preview"), text_color=MUTED, width=150
             )
         thumb.pack(side="left", padx=14, pady=12)
 
@@ -634,20 +636,20 @@ class MainWindow(ctk.CTkFrame):
         buttons.pack(anchor="w", pady=(10, 0))
 
         ctk.CTkButton(
-            buttons, text="Büyüt", width=90, height=32,
+            buttons, text=t("photos.enlarge"), width=90, height=32,
             **button_style("primary"),
             command=lambda p=photo: self.open_photo(p),
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            buttons, text="Sil", width=90, height=32,
+            buttons, text=t("photos.delete"), width=90, height=32,
             **button_style("danger"),
             command=lambda p=photo: self.delete_photo(p),
         ).pack(side="left")
 
     def _confirm_delete(self):
         return messagebox.askyesno(
-            "Fotoğrafı sil",
-            "Bu fotoğraf kalıcı olarak silinsin mi?",
+            t("photos.confirm_title"),
+            t("photos.confirm_text"),
             parent=self,
         )
 
@@ -658,7 +660,8 @@ class MainWindow(ctk.CTkFrame):
             self.on_delete_photo(photo)
         except Exception as error:
             messagebox.showerror(
-                "Silinemedi", f"Fotoğraf silinemedi: {error}", parent=self
+                t("photos.delete_failed_title"),
+                t("photos.delete_failed", error=error), parent=self
             )
         self.refresh_photos()
 
@@ -668,7 +671,7 @@ class MainWindow(ctk.CTkFrame):
         )
         self.pages["whatsnew"] = page
 
-        for title, description in WHATS_NEW:
+        for title, description in whats_new_items():
             card = ctk.CTkFrame(
                 page, fg_color=CARD, corner_radius=10,
                 border_width=1, border_color=BORDER,
@@ -687,7 +690,7 @@ class MainWindow(ctk.CTkFrame):
     def _build_sound_card(self, page):
         card = ctk.CTkFrame(page, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER)
         card.pack(fill="x", pady=(0, 10))
-        ctk.CTkLabel(card, text="Alarm Sesleri", font=font(15, "semibold"), text_color=TEXT).pack(
+        ctk.CTkLabel(card, text=t("sounds.heading"), font=font(15, "semibold"), text_color=TEXT).pack(
             anchor="w", padx=24, pady=(20, 6)
         )
         self._sound_labels = {}
@@ -702,8 +705,9 @@ class MainWindow(ctk.CTkFrame):
             self._sound_labels[group] = label
             self._refresh_sound(group)
             for title, action, callback in (
-                ("Seç...", "select", self.on_set_sound), ("Dinle", "preview", self.on_preview_sound),
-                ("Varsayılana dön", "reset", self.on_set_sound),
+                (t("sounds.select"), "select", self.on_set_sound),
+                (t("sounds.preview"), "preview", self.on_preview_sound),
+                (t("sounds.reset"), "reset", self.on_set_sound),
             ):
                 button = ctk.CTkButton(
                     row, text=title, width=56, **button_style("outline"),
@@ -715,7 +719,7 @@ class MainWindow(ctk.CTkFrame):
 
     def _refresh_sound(self, group):
         path = self.on_get_sound(group) if self.on_get_sound else None
-        self._sound_labels[group].configure(text=path.name if path else "Varsayılan siren")
+        self._sound_labels[group].configure(text=path.name if path else t("sounds.default"))
 
     def _sound_action(self, group, action):
         try:
@@ -730,9 +734,9 @@ class MainWindow(ctk.CTkFrame):
             self.on_set_sound(group, source)
             self._refresh_sound(group)
         except ValueError as error:
-            messagebox.showerror("Alarm Sesleri", str(error), parent=self)
+            messagebox.showerror(t("sounds.heading"), str(error), parent=self)
         except Exception:
-            messagebox.showerror("Alarm Sesleri", "Ses dosyasına erişilemedi veya işlem tamamlanamadı.", parent=self)
+            messagebox.showerror(t("sounds.heading"), t("sounds.error"), parent=self)
 
     def _build_settings_page(self):
         # Kartlar 600px pencereye sigmiyor; kaydirilabilir sayfa.
@@ -748,17 +752,17 @@ class MainWindow(ctk.CTkFrame):
         speaker_card.pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(
-            speaker_card, text="Alarm Hoparlörü",
+            speaker_card, text=t("audio.heading"),
             font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(23, 7))
         ctk.CTkLabel(
             speaker_card,
-            text="Siren için bilgisayarınızın dahili hoparlörünü seçin.",
+            text=t("settings.speaker.description"),
             font=font(13), text_color=MUTED,
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
         self.audio_button = ctk.CTkButton(
-            speaker_card, text="Ses Çıkışını Ayarla",
+            speaker_card, text=t("settings.speaker.button"),
             width=215, height=43,
             **button_style("outline"),
             command=self.on_audio_settings,
@@ -773,17 +777,17 @@ class MainWindow(ctk.CTkFrame):
         )
         pin_card.pack(fill="x")
         ctk.CTkLabel(
-            pin_card, text="PIN Güvenliği",
+            pin_card, text=t("settings.pin.heading"),
             font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             pin_card,
-            text="Mevcut PIN’inizi doğrulayarak yeni bir PIN belirleyin.",
+            text=t("settings.pin.description"),
             font=font(13), text_color=MUTED,
         ).pack(anchor="w", padx=24, pady=(0, 24))
 
         self.pin_change_button = ctk.CTkButton(
-            pin_card, text="PIN Değiştir", width=215, height=43,
+            pin_card, text=t("pin_change.heading"), width=215, height=43,
             **button_style("outline"),
             command=self.on_pin_change,
             state="normal" if self.on_pin_change is not None else "disabled",
@@ -796,34 +800,30 @@ class MainWindow(ctk.CTkFrame):
         )
         camera_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
-            camera_card, text="Alarm Fotoğrafı",
+            camera_card, text=t("settings.camera.heading"),
             font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             camera_card,
-            text=(
-                "Alarm çaldığında kamerayla tek fotoğraf çekilir. "
-                "En fazla 5 fotoğraf saklanır; fotoğraflar yalnızca bu "
-                "bilgisayarda kalır."
-            ),
+            text=t("settings.camera.description"),
             font=font(13), text_color=MUTED,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
 
         self.camera_switch = ctk.CTkSwitch(
-            camera_card, text="Alarmda kamera fotoğrafı çek",
+            camera_card, text=t("settings.camera.switch"),
             text_color=TEXT, command=self._on_camera_switch,
             state="normal" if self.on_set_camera_enabled else "disabled",
         )
         self.camera_switch.pack(anchor="w", padx=24, pady=(0, 24))
         try:
-            if self.on_get_camera_enabled is None or self.on_get_camera_enabled():
+            if self.on_get_camera_enabled is not None and self.on_get_camera_enabled():
                 self.camera_switch.select()
         except Exception:
-            self.camera_switch.select()
+            self.camera_switch.deselect()
 
         self.summary_switch = ctk.CTkSwitch(
-            camera_card, text="Koruma açılırken sensör özetini göster",
+            camera_card, text=t("settings.summary.switch"),
             text_color=TEXT, command=self._on_summary_switch,
             state="normal" if self.on_set_arm_summary else "disabled",
         )
@@ -837,20 +837,17 @@ class MainWindow(ctk.CTkFrame):
         )
         motion_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
-            motion_card, text="Kaldırma Alarmı",
+            motion_card, text=t("settings.motion.heading"),
             font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
             motion_card,
-            text=(
-                "Kamera yalnızca koruma açıkken çalışır. Görüntü kaydedilmez "
-                "ve hiçbir yere gönderilmez."
-            ),
+            text=t("settings.motion.description"),
             font=font(13), text_color=MUTED,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 10))
         ctk.CTkLabel(
-            motion_card, text=MOTION_LIGHT_WARNING,
+            motion_card, text=motion_light_warning(),
             font=font(12, "semibold"), text_color=PRIMARY,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
@@ -860,23 +857,23 @@ class MainWindow(ctk.CTkFrame):
             and self.on_set_motion_settings is not None
         )
         self.motion_switch = ctk.CTkSwitch(
-            motion_card, text="Cihaz kaldırılınca siren çal",
+            motion_card, text=t("settings.motion.switch"),
             text_color=TEXT, command=self._on_motion_switch,
             state="normal" if motion_ready else "disabled",
         )
         self.motion_switch.pack(anchor="w", padx=24, pady=(0, 14))
         self.motion_sensitivity = ctk.CTkSegmentedButton(
-            motion_card, values=list(self._SENSITIVITY_LABELS.values()),
+            motion_card, values=list(self._sensitivity_labels().values()),
             command=self._on_motion_sensitivity,
             state="normal" if motion_ready else "disabled",
         )
         self.motion_sensitivity.pack(anchor="w", padx=24, pady=(0, 24))
-        self._motion_enabled = True
+        self._motion_enabled = False
         self._motion_level = "medium"
         if self.on_get_motion_settings is not None:
             try:
                 enabled, level = self.on_get_motion_settings()
-                if level in self._SENSITIVITY_LABELS:
+                if level in self._sensitivity_labels():
                     self._motion_enabled, self._motion_level = bool(enabled), level
             except Exception as error:
                 print(f"Kaldırma alarmı ayarı okunamadı: {error}")
@@ -888,7 +885,7 @@ class MainWindow(ctk.CTkFrame):
         )
         update_card.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(
-            update_card, text="Güncellemeler",
+            update_card, text=t("update.heading"),
             font=font(15, "semibold"), text_color=TEXT,
         ).pack(anchor="w", padx=24, pady=(24, 7))
         ctk.CTkLabel(
@@ -900,7 +897,7 @@ class MainWindow(ctk.CTkFrame):
         buttons.pack(anchor="w", padx=24, pady=(0, 20))
 
         self.check_update_button = ctk.CTkButton(
-            buttons, text="Kontrol Et", width=150, height=43,
+            buttons, text=t("update.check"), width=150, height=43,
             **button_style("outline"),
             command=self.on_check_update,
             state="normal" if self.on_check_update is not None else "disabled",
@@ -908,12 +905,79 @@ class MainWindow(ctk.CTkFrame):
         self.check_update_button.pack(side="left", padx=(0, 10))
 
         self.install_update_button = ctk.CTkButton(
-            buttons, text="Güncelle", width=150, height=43,
+            buttons, text=t("update.button"), width=150, height=43,
             **button_style("primary_disabled"),
             command=self.on_install_update,
             state="disabled",
         )
         self.install_update_button.pack(side="left")
+
+        self._build_language_card(page)
+
+    def _language_choices(self):
+        """(ayar degeri, gorunen ad): sistem ilk, dil adlari kendi dilinde."""
+        available = i18n.available_languages()
+        ordered = [code for code in ("en", "de", "tr") if code in available]
+        ordered += [code for code in available if code not in ordered]
+        return [
+            (code, i18n.language_label(code))
+            for code in (i18n.SYSTEM, *ordered)
+        ]
+
+    def _build_language_card(self, page):
+        card = ctk.CTkFrame(
+            page, fg_color=CARD, corner_radius=10,
+            border_width=1, border_color=BORDER,
+        )
+        card.pack(fill="x", pady=(10, 0))
+        ctk.CTkLabel(
+            card, text=t("language.heading"),
+            font=font(15, "semibold"), text_color=TEXT,
+        ).pack(anchor="w", padx=24, pady=(24, 7))
+        ctk.CTkLabel(
+            card, text=t("language.description"),
+            font=font(13), text_color=MUTED,
+        ).pack(anchor="w", padx=24, pady=(0, 17))
+
+        choices = self._language_choices()
+        self._language_labels = {code: label for code, label in choices}
+        self._language_codes = {label: code for code, label in choices}
+        self.language_menu = ctk.CTkOptionMenu(
+            card, values=[label for _, label in choices],
+            command=self._on_language_selected,
+            width=215, height=43, dynamic_resizing=False,
+            font=font(13), dropdown_font=font(13),
+            state="normal" if self.on_set_language else "disabled",
+        )
+        self.language_menu.pack(anchor="w", padx=24, pady=(0, 24))
+        self._saved_language = i18n.SYSTEM
+        if self.on_get_language is not None:
+            try:
+                saved = self.on_get_language()
+                if saved in self._language_labels:
+                    self._saved_language = saved
+            except Exception as error:
+                print(f"Dil ayari okunamadi: {error}")
+        self.language_menu.set(self._language_labels[self._saved_language])
+
+    def _on_language_selected(self, label):
+        code = self._language_codes.get(label)
+        if code is None or self.on_set_language is None:
+            return
+        try:
+            self.on_set_language(code)
+        except Exception as error:
+            print(f"Dil ayari kaydedilemedi: {error}")
+            self.language_menu.set(self._language_labels[self._saved_language])
+            return
+        self._saved_language = code
+        # Canli yeniden cizim yok; mesaj yeni secilen dilde gosterilir.
+        target = i18n.resolve_language(code)
+        messagebox.showinfo(
+            i18n.t_in(target, "language.restart_title"),
+            i18n.t_in(target, "language.restart_message"),
+            parent=self,
+        )
 
     def _on_summary_switch(self):
         try:
@@ -939,7 +1003,13 @@ class MainWindow(ctk.CTkFrame):
                 else:
                     self.camera_switch.deselect()
 
-    _SENSITIVITY_LABELS = {"low": "Düşük", "medium": "Orta", "high": "Yüksek"}
+    @staticmethod
+    def _sensitivity_labels():
+        return {
+            "low": t("settings.motion.low"),
+            "medium": t("settings.motion.medium"),
+            "high": t("settings.motion.high"),
+        }
 
     def _show_motion_state(self):
         # Arayuzu son kaydedilen degerlere esitle.
@@ -947,7 +1017,7 @@ class MainWindow(ctk.CTkFrame):
             self.motion_switch.select()
         else:
             self.motion_switch.deselect()
-        self.motion_sensitivity.set(self._SENSITIVITY_LABELS[self._motion_level])
+        self.motion_sensitivity.set(self._sensitivity_labels()[self._motion_level])
         if self.on_set_motion_settings is not None and self.on_get_motion_settings is not None:
             self.motion_sensitivity.configure(
                 state="normal" if self._motion_enabled else "disabled"
@@ -956,7 +1026,7 @@ class MainWindow(ctk.CTkFrame):
 
     def _refresh_motion_cards(self):
         armed, alarm_active, health, trigger = self._protection
-        motion_enabled = getattr(self, "_motion_enabled", True)
+        motion_enabled = getattr(self, "_motion_enabled", False)
         triggered_sensor = SENSOR_TRIGGERS.get(trigger) if alarm_active else None
         for key, (_, value) in self._sensor_labels.items():
             motion_sensor = key in self._motion_card_labels
@@ -964,12 +1034,13 @@ class MainWindow(ctk.CTkFrame):
             if motion_sensor and not motion_enabled:
                 state = "off_disabled"
             triggered = key == triggered_sensor
-            unavailable = SENSOR_OFF.get(state)
+            off_key = SENSOR_OFF.get(state)
+            unavailable = t(off_key) if off_key else None
             highlighted = triggered or state == "failed"
             dimmed = bool(unavailable) and not highlighted
-            status = unavailable or ("izleniyor" if armed else "hazır")
+            status = unavailable or (t("card.watching") if armed else t("card.ready"))
             value.configure(
-                text="algılandı" if triggered else status,
+                text=t("card.triggered") if triggered else status,
                 text_color=DANGER if highlighted else MUTED if dimmed else TEXT,
                 font=self._sensor_fonts[not dimmed],
             )
@@ -989,7 +1060,7 @@ class MainWindow(ctk.CTkFrame):
         self._save_motion(bool(self.motion_switch.get()), self._motion_level)
 
     def _on_motion_sensitivity(self, label):
-        for key, text in self._SENSITIVITY_LABELS.items():
+        for key, text in self._sensitivity_labels().items():
             if text == label:
                 self._save_motion(self._motion_enabled, key)
                 return
@@ -1005,7 +1076,7 @@ class MainWindow(ctk.CTkFrame):
         )
         if available:
             tag = release.tag.lstrip("vV")
-            self.update_version.configure(text=f"v{tag} hazır")
+            self.update_version.configure(text=t("update.ready", version=tag))
             self.update_card.pack(
                 before=self.sidebar_version, side="bottom", fill="x", padx=10, pady=(0, 10)
             )
@@ -1014,7 +1085,7 @@ class MainWindow(ctk.CTkFrame):
 
     def show_page(self, page_name):
         if page_name not in self.pages:
-            raise ValueError(f"Bilinmeyen sayfa: {page_name}")
+            raise ValueError(t("error.unknown_page", page=page_name))
 
         for page in self.pages.values():
             page.pack_forget()
@@ -1029,11 +1100,11 @@ class MainWindow(ctk.CTkFrame):
             self.refresh_photos()
 
         titles = {
-            "home": ("Ana Sayfa", ""),
-            "events": ("Olay Geçmişi", "Kaydedilen güvenlik ve alarm olayları"),
-            "photos": ("Fotoğraflar", "Alarm anında çekilen kamera fotoğrafları"),
-            "whatsnew": ("Yenilikler", f"SentinelGuard v{APP_VERSION} ile gelenler"),
-            "settings": ("Ayarlar", "SentinelGuard yapılandırması"),
+            "home": (t("nav.home"), ""),
+            "events": (t("nav.events"), t("page.events.subtitle")),
+            "photos": (t("nav.photos"), t("page.photos.subtitle")),
+            "whatsnew": (t("nav.whatsnew"), t("page.whatsnew.subtitle", version=APP_VERSION)),
+            "settings": (t("nav.settings"), t("page.settings.subtitle")),
         }
         title, subtitle = titles[page_name]
         self.page_title.configure(text=title)

@@ -17,7 +17,12 @@ def make_release(with_exe=True):
             download_url="https://github.com/o/r/releases/download/v1/x.exe",
             size=10,
             digest="sha256:" + "a" * 64
-        ),)
+        ), ReleaseAsset(
+            name="SentinelGuard-Setup.exe.sig",
+            download_url="https://github.com/o/r/releases/download/v1/x.sig",
+            size=88,
+            digest=None
+        ))
     return ReleaseInfo("v0.2.0", "v0.2.0", False, "", "", assets)
 
 
@@ -43,7 +48,7 @@ class FakeDownloader:
     def __init__(self, error=None):
         self.error = error
 
-    def download(self, asset, progress=None):
+    def download(self, asset, progress=None, sig_asset=None, tag=""):
         if self.error:
             raise self.error
         progress(5, 10)
@@ -55,7 +60,7 @@ class FakeInstaller:
     def __init__(self):
         self.launched = []
 
-    def launch(self, path, shutdown):
+    def launch(self, path, shutdown, tag=""):
         self.launched.append(path)
         shutdown()
 
@@ -153,3 +158,15 @@ def test_install_without_exe_asset():
 
     assert c.busy is False
     assert "kurulum dosyası yok" in statuses[-1]
+
+
+def test_install_refused_without_sig_asset():
+    controller, _, statuses, _ = build()
+    release = make_release()
+    controller.release = ReleaseInfo(
+        release.tag, release.title, False, "", "", release.assets[:1]
+    )
+    controller.install(lambda: True, lambda: None)
+
+    assert not controller.busy
+    assert ".sig" in statuses[-1]

@@ -2,6 +2,8 @@
 
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BORDER, CARD, LAYER_1, MUTED, TEXT, button_style, font,
 )
@@ -14,7 +16,8 @@ SUMMARY_TIMEOUT_SECONDS = 10
 class ArmSummaryWindow(ctk.CTkToplevel):
     def __init__(self, parent, rows, on_done):
         super().__init__(parent)
-        self.title("SentinelGuard | Sensör özeti")
+        apply_window_icon(self)
+        self.title(t("arm_summary.title"))
         self.configure(fg_color=LAYER_1)
         self.transient(parent)
         self.resizable(False, False)
@@ -23,14 +26,14 @@ class ArmSummaryWindow(ctk.CTkToplevel):
         )
         panel.pack(fill="both", expand=True, padx=16, pady=16)
         ctk.CTkLabel(
-            panel, text="Koruma aktif", text_color=TEXT,
+            panel, text=t("status.active"), text_color=TEXT,
             font=font(23, "semibold"),
         ).pack(anchor="w", padx=24, pady=(20, 8))
         for row in rows:
             ctk.CTkLabel(
                 panel, text=row.replace(" ⏳ ", " "), text_color=MUTED, font=font(13),
             ).pack(anchor="w", padx=24)
-        suppress = ctk.CTkCheckBox(panel, text="Bu uyarıyı bir daha gösterme")
+        suppress = ctk.CTkCheckBox(panel, text=t("arm_summary.suppress"))
         suppress.pack(anchor="w", padx=24, pady=14)
 
         countdown = ctk.CTkLabel(panel, text="", text_color=MUTED)
@@ -46,7 +49,7 @@ class ArmSummaryWindow(ctk.CTkToplevel):
         def tick_countdown():
             if state["done"]:
                 return
-            countdown.configure(text=f"{state['left']} sn sonra otomatik kapanır")
+            countdown.configure(text=t("arm_summary.countdown", seconds=state["left"]))
             state["left"] -= 1
             self.after(1000, tick_countdown)
 
@@ -54,7 +57,7 @@ class ArmSummaryWindow(ctk.CTkToplevel):
         self.after(SUMMARY_TIMEOUT_SECONDS * 1000, lambda: finish(True))
 
         ctk.CTkButton(
-            panel, text="Tamam", height=36, command=finish, **button_style("primary"),
+            panel, text=t("common.ok"), height=36, command=finish, **button_style("primary"),
         ).pack(fill="x", padx=24, pady=(8, 20))
         self.protocol("WM_DELETE_WINDOW", finish)
         self.grab_set()

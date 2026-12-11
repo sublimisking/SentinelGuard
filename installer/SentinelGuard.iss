@@ -1,4 +1,4 @@
-
+﻿
 #define MyAppName "SentinelGuard"
 #ifndef MyAppVersion
 #define MyAppVersion "0.1.6"
@@ -29,9 +29,22 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[CustomMessages]
+english.DesktopIcon=Create a desktop shortcut
+english.AdditionalShortcuts=Additional shortcuts:
+english.LaunchApp=Launch SentinelGuard
+german.DesktopIcon=Desktopverknüpfung erstellen
+german.AdditionalShortcuts=Zusätzliche Verknüpfungen:
+german.LaunchApp=SentinelGuard starten
+turkish.DesktopIcon=Masaüstü kısayolu oluştur
+turkish.AdditionalShortcuts=Ek kısayollar:
+turkish.LaunchApp=SentinelGuard'ı başlat
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
 
 [Files]
 Source: "..\dist\SentinelGuard\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -41,6 +54,6 @@ Name: "{group}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"
 Name: "{userdesktop}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch SentinelGuard"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 ; Otomatik guncelleme sessiz kurar; bitince uygulamayi tekrar ac.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent

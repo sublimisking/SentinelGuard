@@ -19,4 +19,11 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller basarisiz (cikis kodu $LASTEXITCOD
 & $iscc "/DMyAppVersion=$version" (Join-Path $root 'installer\SentinelGuard.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC basarisiz (cikis kodu $LASTEXITCODE)." }
 
+$setup = Join-Path $root "release\SentinelGuard-v$version-Setup.exe"
+$keyPath = Join-Path $env:USERPROFILE '.sentinelguard-signing\update_ed25519.key'
+if (-not (Test-Path $keyPath)) { throw "Imzalama anahtari yok: $keyPath. Yedekten geri yukleyin (docs/RELEASE-SIGNING.md); keygen ile yeni anahtar uretmek eski istemcileri bozar." }
+& $python (Join-Path $root 'tools\sign_release.py') sign $setup --version "v$version"
+if ($LASTEXITCODE -ne 0) { throw "Imzalama basarisiz (cikis kodu $LASTEXITCODE)." }
+
+Write-Host "Release'e hem Setup.exe hem Setup.exe.sig yukleyin."
 Write-Host "Tamam: release\SentinelGuard-v$version-Setup.exe"

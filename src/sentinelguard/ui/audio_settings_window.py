@@ -1,6 +1,8 @@
 
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
@@ -15,6 +17,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         required=False
     ):
         super().__init__(parent)
+        apply_window_icon(self)
 
         self.withdraw()
 
@@ -24,7 +27,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         self.output_ids = {}
 
-        self.title("SentinelGuard | Alarm Hoparlörü")
+        self.title(t("audio.title"))
         self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
@@ -47,27 +50,27 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             panel,
-            text="Alarm Hoparlörü",
+            text=t("audio.heading"),
             font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(25, 8))
 
         ctk.CTkLabel(
             panel,
-            text="Alarmın çalacağı ses çıkışını seçin.",
+            text=t("audio.subtitle"),
             text_color=MUTED
         ).pack(pady=(0, 24))
 
         ctk.CTkLabel(
             panel,
-            text="Ses çıkış cihazı",
+            text=t("audio.device_label"),
             font=font(15, "semibold"),
             text_color=TEXT
         ).pack(anchor="w", padx=35)
 
         self.output_menu = ctk.CTkOptionMenu(
             panel,
-            values=["Yükleniyor..."],
+            values=[t("audio.loading")],
             width=430,
             height=42,
             dynamic_resizing=False,
@@ -77,7 +80,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             panel,
-            text="Dahili bilgisayar hoparlörünüzü seçin.",
+            text=t("audio.device_hint"),
             text_color=MUTED,
             font=font(12)
         ).pack(pady=(0, 12))
@@ -98,7 +101,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         ctk.CTkButton(
             buttons,
-            text="Yenile",
+            text=t("common.refresh"),
             width=125, height=36,
             **button_style(),
             command=self.refresh_devices
@@ -106,7 +109,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         ctk.CTkButton(
             buttons,
-            text="Vazgeç",
+            text=t("audio.cancel"),
             width=125, height=36,
             **button_style(),
             command=self.destroy
@@ -114,7 +117,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         ctk.CTkButton(
             buttons,
-            text="Kaydet",
+            text=t("common.save"),
             width=125, height=36,
             **button_style("primary"),
             command=self.save
@@ -149,7 +152,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         except Exception as error:
             self.feedback.configure(
-                text=f"Hoparlörler okunamadı: {error}"
+                text=t("audio.read_error", error=error)
             )
             outputs = []
             saved_speaker = None
@@ -162,7 +165,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
         labels = list(self.output_ids)
 
         self.output_menu.configure(
-            values=labels or ["Hoparlör bulunamadı"]
+            values=labels or [t("audio.none")]
         )
 
         selected_id = previous_selection or saved_speaker
@@ -181,7 +184,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
             or (
                 labels[0]
                 if labels
-                else "Hoparlör bulunamadı"
+                else t("audio.none")
             )
         )
 
@@ -193,7 +196,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         if speaker_id is None:
             self.feedback.configure(
-                text="Lütfen bir hoparlör seçin."
+                text=t("audio.select_prompt")
             )
             return
 
@@ -204,7 +207,7 @@ class AudioSettingsWindow(ctk.CTkToplevel):
 
         except (OSError, ValueError, RuntimeError) as error:
             self.feedback.configure(
-                text=f"Kaydetme hatası: {error}"
+                text=t("audio.save_error", error=error)
             )
             return
 

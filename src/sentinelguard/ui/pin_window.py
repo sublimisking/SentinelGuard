@@ -2,8 +2,10 @@ import math
 import tkinter as tk
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
 from sentinelguard.core.pin_manager import PinStorageError
 from sentinelguard.ui.theme import entry as pin_field
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, LAYER_1, font, button_style,
 )
@@ -18,13 +20,13 @@ def get_pin_status_text(security_manager):
     )
 
     if getattr(alarm, "alarm_active", False):
-        return "SİREN AKTİF"
+        return t("pin.siren_active")
 
     if security_manager.pin_deadline is None:
-        return "SİREN AKTİF"
+        return t("pin.siren_active")
 
     if security_manager.pin_timeout_triggered:
-        return "SİREN AKTİF"
+        return t("pin.siren_active")
 
     remaining = (
         security_manager.pin_deadline
@@ -32,7 +34,7 @@ def get_pin_status_text(security_manager):
     )
 
     if remaining <= 0:
-        return "SİREN AKTİF"
+        return t("pin.siren_active")
 
     return f"00:{math.ceil(remaining):02d}"
 
@@ -56,8 +58,9 @@ class PinWindow:
 
         self.window = ctk.CTkToplevel(root)
         self.window.withdraw()
+        apply_window_icon(self.window)
 
-        self.window.title("SentinelGuard | Güvenlik")
+        self.window.title(t("pin_window.title"))
         self.window.configure(fg_color=LAYER_1)
         self.window.attributes("-fullscreen", True)
         self.window.attributes("-topmost", True)
@@ -96,7 +99,7 @@ class PinWindow:
 
         ctk.CTkLabel(
             panel,
-            text="Güvenlik doğrulaması gerekiyor",
+            text=t("pin.verification_required"),
             text_color=MUTED
         ).pack(pady=6)
 
@@ -113,7 +116,7 @@ class PinWindow:
             width=340,
             height=48,
             show="*",
-            placeholder_text="PIN girin",
+            placeholder_text=t("pin_window.placeholder"),
             justify="center",
             font=font(20)
         )
@@ -126,7 +129,7 @@ class PinWindow:
 
         ctk.CTkButton(
             panel,
-            text="Kilidi Aç",
+            text=t("pin.unlock"),
             command=self._submit_pin,
             width=340,
             height=48,
@@ -176,7 +179,7 @@ class PinWindow:
         status = get_pin_status_text(self.security_manager)
         if status != self.status_var.get():
             self.status_var.set(status)
-            self.status_label.configure(text_color=DANGER if status == "SİREN AKTİF" else TEXT)
+            self.status_label.configure(text_color=DANGER if status == t("pin.siren_active") else TEXT)
 
         self._after_id = self.window.after(
             100,
@@ -192,9 +195,7 @@ class PinWindow:
             accepted = self.security_manager.submit_pin(pin)
 
         except PinStorageError:
-            self.feedback_var.set(
-                "PIN kaydı okunamadı. Koruma devam ediyor."
-            )
+            self.feedback_var.set(t("pin_window.storage_error"))
             return
 
         if accepted:
@@ -208,11 +209,10 @@ class PinWindow:
 
             if wait > 0:
                 self.feedback_var.set(
-                    "Çok fazla yanlış deneme. "
-                    f"{wait} saniye sonra tekrar deneyin."
+                    t("pin_window.lockout", seconds=wait)
                 )
             else:
-                self.feedback_var.set("Yanlış PIN.")
+                self.feedback_var.set(t("pin_window.wrong"))
 
     def _lockout_seconds(self):
         remaining = getattr(

@@ -173,6 +173,9 @@ def test_followup_and_retry_keep_first_sound(session):
     app, now = session
     settings = app._settings_path()
     settings.write_text('{"alarm_sounds":{"usb":"usb.wav","power":"power.wav"}}')
+    (settings.parent / "sounds").mkdir(exist_ok=True)
+    for name in ("usb.wav", "power.wav"):
+        (settings.parent / "sounds" / name).write_bytes(b"RIFF")
     app.event_router.handle_event("USB_CONNECTED")
     selected = settings.parent / "sounds" / "usb.wav"
     app.alarm_manager.start_alarm.assert_called_once_with(selected)

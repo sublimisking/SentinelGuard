@@ -63,6 +63,16 @@ def set_sound(settings_path, group, source):
     if not isinstance(sounds, dict):
         sounds = {}
     dest.parent.mkdir(parents=True, exist_ok=True)
+    stale = dest.with_name(dest.name + ".undo")
+    if stale.exists():
+        # Onceki basarisiz denemeden kalan .undo eski WAV'in tek kopyasi olabilir:
+        # once geri yukle; olmazsa yeni islemi reddet, yedege dokunma.
+        try:
+            stale.replace(dest)
+        except OSError as error:
+            raise OSError(
+                "Onceki alarm sesi yedegi geri yuklenemedi; islem reddedildi."
+            ) from error
     staged = None
     try:
         if source is not None:
@@ -100,7 +110,7 @@ def set_sound(settings_path, group, source):
                 staged.replace(dest)
             except Exception:
                 # Erken hata: orijinal WAV yerinde, kismi yedek temizlenir.
-                if had_backup:
+                if had_backup and dest.exists():
                     backup.unlink(missing_ok=True)
                 raise
         try:

@@ -183,3 +183,50 @@ def test_early_placement_failure_cleans_undo(tmp_path, monkeypatch):
         sounds.set_sound(settings, "usb", new)
     assert dest.read_bytes() == original
     assert not dest.with_name("usb.wav.undo").exists()
+
+
+def _fail_restore(monkeypatch):
+    from pathlib import Path
+    real_replace = Path.replace
+
+    def replace(self, target):
+        if self.name.endswith(".undo"):
+            raise PermissionError("kilitli")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    return real_replace
+
+
+def test_two_failed_attempts_keep_original_undo(tmp_path, monkeypatch):
+    settings, new, dest, original = _setup_existing(tmp_path)
+    undo = dest.with_name("usb.wav.undo")
+    monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
+    _fail_restore(monkeypatch)
+    for _ in range(2):
+        with pytest.raises(OSError):
+            sounds.set_sound(settings, "usb", new)
+        assert undo.read_bytes() == original
+
+
+def test_stale_undo_restored_before_new_attempt(tmp_path):
+    settings, new, dest, original = _setup_existing(tmp_path)
+    undo = dest.with_name("usb.wav.undo")
+    undo.write_bytes(original)
+    dest.write_bytes(b"yarim yeni")
+    sounds.set_sound(settings, "usb", new)
+    assert dest.read_bytes() == new.read_bytes()
+    assert not undo.exists()
+
+
+def test_stale_undo_restore_failure_rejects_and_keeps(tmp_path, monkeypatch):
+    settings, new, dest, original = _setup_existing(tmp_path)
+    undo = dest.with_name("usb.wav.undo")
+    undo.write_bytes(original)
+    dest.write_bytes(b"yarim yeni")
+    _fail_restore(monkeypatch)
+    with pytest.raises(OSError):
+        sounds.set_sound(settings, "usb", new)
+    assert undo.read_bytes() == original
+    assert dest.read_bytes() == b"yarim yeni"
+    assert not settings.exists()

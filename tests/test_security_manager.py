@@ -87,7 +87,7 @@ def test_invalid_event_is_rejected():
     assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 0
 
-def test_multiple_valid_events_call_alarm_each_time():
+def test_events_while_siren_active_do_not_restart_alarm():
 
     fake_alarm = FakeAlarmManager()
     security = SecurityManager(fake_alarm)
@@ -99,7 +99,8 @@ def test_multiple_valid_events_call_alarm_each_time():
 
     assert result1 is True
     assert result2 is True
-    assert fake_alarm.start_count == 2
+    assert security.last_event_followup is True
+    assert fake_alarm.start_count == 1
     assert fake_alarm.stop_count == 0
 
 def test_disarm_stops_alarm_and_rejects_future_events():
@@ -211,11 +212,12 @@ def test_alarm_cause_reset_by_arm_and_disarm():
     assert security.alarm_cause == "CAMERA_OBSTRUCTED"
 
 
-def test_input_ignored_while_siren_active():
+def test_input_while_siren_active_is_followup_without_new_alarm():
     now = [0.0]
     security, fake = _armed(lambda: now[0])
     security.handle_event("MOTION_DETECTED")
-    assert security.handle_event("INPUT_DETECTED") is False
+    assert security.handle_event("INPUT_DETECTED") is True
+    assert security.last_event_followup is True
     assert security.pin_deadline is None
     now[0] = 100.0
     assert security.check_pin_timeout() is False

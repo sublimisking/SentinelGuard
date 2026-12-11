@@ -224,7 +224,7 @@ def make_app(tmp_path, enabled=True):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
     app.event_store = EventStore(tmp_path / "events.db")
     app._alarm_logged = False
-    app.alarm_manager = SimpleNamespace(alarm_active=True)
+    app.alarm_manager = SimpleNamespace(alarm_active=True, start_alarm=Mock())
     app.audio_manager = SimpleNamespace(settings_path=tmp_path / "settings.json")
     app.camera_capture = Mock()
     app._photo_results = __import__("queue").Queue()
@@ -234,14 +234,14 @@ def make_app(tmp_path, enabled=True):
 
 def test_alarm_triggers_capture_once(tmp_path):
     app = make_app(tmp_path)
-    app._record_alarm_start()
-    app._record_alarm_start()
+    app._request_siren("USB_CONNECTED")
+    app._request_siren("MOTION_DETECTED")
     assert app.camera_capture.capture_async.call_count == 1
 
 
 def test_disabled_setting_skips_capture(tmp_path):
     app = make_app(tmp_path, enabled=False)
-    app._record_alarm_start()
+    app._request_siren("USB_CONNECTED")
     app.camera_capture.capture_async.assert_not_called()
 
 
@@ -260,6 +260,7 @@ def test_capture_results_are_logged_on_main_thread(tmp_path):
 def test_capture_failure_never_stops_alarm_logging(tmp_path):
     app = make_app(tmp_path)
     app.camera_capture.capture_async.side_effect = RuntimeError("boom")
+    app._request_siren("USB_CONNECTED")
     app._record_alarm_start()
     codes = [r.code for r in app.get_recent_events()]
     assert "ALARM_STARTED" in codes

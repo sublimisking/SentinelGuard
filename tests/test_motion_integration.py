@@ -172,7 +172,7 @@ def test_alarm_photo_uses_motion_latest_frame_when_available(tmp_path):
     frame = object()
     app.motion_monitor.running = True
     app.motion_monitor.latest_frame.return_value = frame
-    app._record_alarm_start()
+    app._request_siren("MOTION_DETECTED")
     args, kwargs = app.camera_capture.capture_async.call_args
     assert kwargs.get("frame") is frame
 
@@ -181,7 +181,7 @@ def test_alarm_photo_skips_second_camera_open_while_monitor_has_no_frame(tmp_pat
     app = make_app(tmp_path)
     app.motion_monitor.running = True
     app.motion_monitor.latest_frame.return_value = None
-    app._record_alarm_start()
+    app._request_siren("MOTION_DETECTED")
     # Izleyici kamerayi tutuyor: kamerayi ikinci kez acmaya calisma
     app.camera_capture.capture_async.assert_not_called()
     app._drain_photo_results()
@@ -194,7 +194,7 @@ def test_alarm_photo_falls_back_to_normal_capture_when_monitor_not_running(
     app = make_app(tmp_path)
     app.motion_monitor.running = False
     app.motion_monitor.latest_frame.return_value = None
-    app._record_alarm_start()
+    app._request_siren("MOTION_DETECTED")
     args, kwargs = app.camera_capture.capture_async.call_args
     assert kwargs.get("frame") is None
 

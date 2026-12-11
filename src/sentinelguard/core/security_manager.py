@@ -23,9 +23,14 @@ class SecurityManager:
         self,
         alarm_manager,
         pin_verifier=None,
-        clock=None
+        clock=None,
+        alarm_starter=None
     ):
         self.alarm_manager = alarm_manager
+        # Tek siren baslatma girisi; verilmezse dogrudan alarm_manager.
+        self.alarm_starter = alarm_starter
+        # Son kabul edilen olay siren calarken mi geldi (kaydi isaretlemek icin).
+        self.last_event_followup = False
         self.pin_verifier = pin_verifier
         self.clock = clock if clock is not None else time.monotonic
 
@@ -48,21 +53,22 @@ class SecurityManager:
         # Ilk neden, baslatma basarisiz olsa da once kaydedilir.
         if self._alarm_cause is None:
             self._alarm_cause = cause
-        self.alarm_manager.start_alarm()
+        self._run_starter(cause)
+
+    def _run_starter(self, cause: str):
+        if self.alarm_starter is not None:
+            self.alarm_starter(cause)
+        else:
+            self.alarm_manager.start_alarm()
 
     def retry_alarm(self):
-        """Neden varken siren susmussa yeniden baslatir (fail-closed).
-
-        Deneme yapildiysa True doner.
-        """
+        """Neden varken siren susmussa yeniden baslatir (fail-closed)."""
         if (
             self.is_armed
             and self._alarm_cause is not None
             and not self._siren_active()
         ):
-            self.alarm_manager.start_alarm()
-            return True
-        return False
+            self._run_starter(self._alarm_cause)
 
     def start_fault_alarm(self, cause: str):
         """Sensor/izleme arizasi icin sireni tek noktadan baslatir."""
@@ -125,12 +131,15 @@ class SecurityManager:
             print(f"Taninmayan olay: {event_type}")
             return False
 
+        # Siren calarken gelen olay kaydedilir ama yeni alarm/PIN suresi baslatmaz.
+        self.last_event_followup = (
+            self._alarm_cause is not None and self._siren_active()
+        )
+        if self.last_event_followup:
+            return True
+
         # Klavye/fare icin PIN suresi baslat.
         if event_type == "INPUT_DETECTED":
-
-            # Siren zaten caliyorsa yeni bir mudahale sayilmaz.
-            if self._alarm_cause is not None and self._siren_active():
-                return False
 
             if self.pin_deadline is not None:
                 return False

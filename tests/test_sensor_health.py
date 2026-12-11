@@ -427,22 +427,23 @@ def test_alarm_started_message_uses_first_cause_not_latest(app):
     assert "USB cihazı bağlandı" in started[0].message
 
 
-class DyingSiren:
-    """start_alarm basarili doner ama ses thread'i hemen olur."""
+class FakeSiren:
+    """start_alarm istenirse hata verir ya da ses thread'i hemen olur."""
 
     def __init__(self):
         self.alarm_active = False
         self.start_count = 0
         self.issues = []
         self.raise_on_start = False
+        self.dies = True
 
     def start_alarm(self):
         self.start_count += 1
-        if self.raise_on_start:
-            raise RuntimeError("ses yok")
-        self.alarm_active = False
         self.issues.append(("ALARM_FAILED", "Ses calinamadi"))
         self.issues.append(("ALARM_DEGRADED", "Ses yolu"))
+        if self.raise_on_start:
+            raise RuntimeError("ses yok")
+        self.alarm_active = not self.dies
 
     def stop_alarm(self):
         self.alarm_active = False
@@ -454,17 +455,21 @@ class DyingSiren:
 
 @pytest.fixture
 def siren_app(app):
+    from sentinelguard.app import SecurityEventRouter
     from sentinelguard.core.security_manager import SecurityManager
     now = [100.0]
-    fake = DyingSiren()
+    fake = FakeSiren()
     app.alarm_manager = fake
     app._retry_clock = lambda: now[0]
-    app.security_manager = SecurityManager(fake)
+    app.motion_monitor.running = False
+    app.security_manager = SecurityManager(
+        fake, clock=lambda: now[0], alarm_starter=app._request_siren
+    )
     app.security_manager.arm()
-    app.security_manager.handle_event("USB_CONNECTED")
-    app._alarm_logged = False
-    app._record_alarm_start("USB_CONNECTED")
-    return app, fake, now
+    router = SecurityEventRouter(
+        app.security_manager, Mock(), on_security_event=app._on_security_event
+    )
+    return app, fake, now, router
 
 
 def _run(app, now, seconds):
@@ -473,82 +478,93 @@ def _run(app, now, seconds):
         app.tick()
 
 
-def test_instantly_dying_siren_is_rate_limited_and_logged_once(siren_app):
-    app, fake, now = siren_app
+def test_dying_siren_is_rate_limited_and_failure_logged_once(siren_app):
+    app, fake, now, router = siren_app
+    fake.raise_on_start = True
+    router.handle_event("USB_CONNECTED")
     _run(app, now, 10)
     assert fake.start_count - 1 <= 5
     codes_ = codes(app)
     assert codes_.count("ALARM_FAILED") == 1
     assert codes_.count("ALARM_DEGRADED") == 1
+    assert "USB_CONNECTED" in codes_
 
 
-def test_single_alarm_started_with_first_cause(siren_app):
-    app, fake, now = siren_app
-    fake.alarm_active = True
-    app._alarm_logged = False
-    app._record_alarm_start("USB_CONNECTED")
-    _run(app, now, 1)
-    app._record_alarm_start("MOTION_DETECTED")
-    started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
-    assert len(started) == 1 and "USB" in started[0].message
+def test_siren_exception_does_not_block_security_event_or_pin_timeout(siren_app):
+    app, fake, now, router = siren_app
+    fake.raise_on_start = True
+    router.handle_event("USB_CONNECTED")
+    assert "USB_CONNECTED" in codes(app)
+    app.security_manager._alarm_cause = None  # PIN akisini ayri dene
+    router.handle_event("INPUT_DETECTED")
+    _run(app, now, 11)
+    assert "PIN_TIMEOUT" in codes(app)
 
 
-def test_retry_exception_logged_once_and_rate_limited(app):
-    now = [100.0]
-    app._retry_clock = lambda: now[0]
-    app.activate_protection()
-    app.alarm_manager.alarm_active = False
-    app.security_manager.retry_alarm.side_effect = RuntimeError("ses yok")
-    _run(app, now, 10)
-    assert app.security_manager.retry_alarm.call_count <= 5
-    assert codes(app).count("ALARM_FAILED") == 1
+def test_input_takes_no_photo_but_pin_timeout_does(siren_app):
+    app, fake, now, router = siren_app
+    fake.dies = False
+    router.handle_event("INPUT_DETECTED")
+    app.camera_capture.capture_async.assert_not_called()
+    _run(app, now, 11)
+    assert "PIN_TIMEOUT" in codes(app)
+    assert app.camera_capture.capture_async.call_count == 1
+
+
+def test_events_during_siren_are_recorded_marked_and_throttled(siren_app):
+    app, fake, now, router = siren_app
+    fake.dies = False
+    router.handle_event("POWER_DISCONNECTED")
+    router.handle_event("INPUT_DETECTED")
+    router.handle_event("INPUT_DETECTED")
+    now[0] += 5.1
+    router.handle_event("INPUT_DETECTED")
+    messages = [e.message for e in app.get_recent_events() if e.code == "INPUT_DETECTED"]
+    assert len(messages) == 2
+    assert all(m.endswith("(alarm sırasında)") for m in messages)
+    sm = app.security_manager
+    assert sm.alarm_cause == "POWER_DISCONNECTED"
+    assert sm.pin_deadline is None
+    assert fake.start_count == 1
+    assert app.camera_capture.capture_async.call_count == 1
+    assert codes(app).count("ALARM_STARTED") == 1
 
 
 def test_flag_reset_only_after_stable_recovery(siren_app):
-    app, fake, now = siren_app
+    app, fake, now, router = siren_app
     fake.raise_on_start = True
-    _run(app, now, 3)
-    assert app._alarm_failed_logged is True
+    router.handle_event("USB_CONNECTED")
+    _run(app, now, 1)
+    assert "ALARM_FAILED" in app._logged_issue_codes
     fake.raise_on_start = False
-    fake.alarm_active = True
-    _run(app, now, 1.0)   # kisa toparlanma
-    assert app._alarm_failed_logged is True
-    fake.alarm_active = False
-    _run(app, now, 0.1)
-    fake.alarm_active = True
-    _run(app, now, 2.2)   # kararli toparlanma
-    assert app._alarm_failed_logged is False
+    fake.dies = False
+    _run(app, now, 1.5)   # kisa toparlanma
+    assert "ALARM_FAILED" in app._logged_issue_codes
+    _run(app, now, 3.0)   # kararli toparlanma
     assert app._logged_issue_codes == set()
 
 
 def test_disarm_resets_alarm_failure_state(siren_app):
-    app, fake, now = siren_app
+    app, fake, now, router = siren_app
     fake.raise_on_start = True
-    _run(app, now, 3)
-    assert app._alarm_failed_logged is True
+    router.handle_event("USB_CONNECTED")
+    _run(app, now, 1)
+    assert app._logged_issue_codes
     app.on_disarmed()
-    assert app._alarm_failed_logged is False
     assert app._logged_issue_codes == set()
-    assert app._siren_retry_at is None
+    assert app._siren_retry_at == 0.0
+    assert app._photo_started is False
 
 
-def test_first_start_failure_still_captures_photo_then_single_alarm_started(siren_app):
-    app, fake, now = siren_app
-    app._photo_started = False
-    app._alarm_logged = False
-    app.motion_monitor.running = False
-    app.camera_capture.capture_async.reset_mock()
+def test_first_start_failure_captures_photo_then_single_alarm_started(siren_app):
+    app, fake, now, router = siren_app
     fake.raise_on_start = True
-    with pytest.raises(RuntimeError):
-        app.security_manager.handle_event("MOTION_DETECTED")
-    app._handle_delivery_failure(RuntimeError("x"))
+    router.handle_event("USB_CONNECTED")
     assert app.camera_capture.capture_async.call_count == 1
     assert "ALARM_FAILED" in codes(app)
     assert "ALARM_STARTED" not in codes(app)
     fake.raise_on_start = False
-    fake.alarm_active = True
-    fake.start_alarm = lambda: setattr(fake, "alarm_active", True)
-    fake.alarm_active = False
+    fake.dies = False
     _run(app, now, 5)
     started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
     assert len(started) == 1

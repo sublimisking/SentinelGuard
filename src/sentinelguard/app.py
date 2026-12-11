@@ -60,6 +60,7 @@ ALARM_CAUSE_NAMES = {
     "ALL_SENSORS_FAILED": "tüm sensörler kapandı",
     "MONITOR_ERROR": "sensör izleme hatası",
 }
+FOLLOWUP_LOG_SECONDS = 5.0
 WATCHING = {"active", "preparing"}
 HEALTH_LABELS = {
     "active": "✓", "preparing": "⏳ (hazırlanıyor)", "failed": "✗ (hata)",
@@ -134,6 +135,7 @@ class SentinelGuardApp:
         self.security_manager = SecurityManager(
             self.alarm_manager,
             pin_verifier=self._verify_pin,
+            alarm_starter=self._request_siren,
         )
         self.pin_window = PinWindow(
             root,
@@ -367,15 +369,43 @@ class SentinelGuardApp:
             except Exception as error:
                 print(f"PIN kaydı serbest bırakılamadı: {error}")
 
+    def _now(self):
+        return getattr(self, "_retry_clock", time.monotonic)()
+
+    def _request_siren(self, cause):
+        """Sirenin tek baslatma girisi; istisna atmaz.
+
+        Fotograf ilk alarm nedeninde bir kez cekilir, son denemeden itibaren
+        SIREN_RETRY_SECONDS dolmadan yeniden denenmez.
+        """
+        self._capture_photo_once()
+        now = self._now()
+        if now < getattr(self, "_siren_retry_at", 0.0):
+            return
+        self._siren_retry_at = now + self.SIREN_RETRY_SECONDS
+        try:
+            self.alarm_manager.start_alarm()
+        except Exception as error:
+            print(f"Alarm başlatma hatası: {error}")
+            self._log_alarm_issue("ALARM_FAILED", "system", "Siren başlatılamadı")
+
+    def _log_alarm_issue(self, code, category, message):
+        # Basarisizlik kodlari tek kumede tekillestirilir (baslatma + calma).
+        seen = getattr(self, "_logged_issue_codes", None)
+        if seen is None:
+            seen = self._logged_issue_codes = set()
+        if code not in seen:
+            seen.add(code)
+            self._log_event(code, category, message)
+
     def _capture_photo_once(self):
-        # Fotograf siren baslasin baslamasin ilk tetiklemede bir kez cekilir.
+        # Fotograf yalniz ilk alarm nedeninde, bir kez cekilir.
         if getattr(self, "_photo_started", False):
             return
         self._photo_started = True
         self._start_photo_capture()
 
     def _record_alarm_start(self, trigger=None, cause=None):
-        self._capture_photo_once()
         if getattr(self, "_alarm_logged", False):
             return
         cause = cause if cause is not None else trigger
@@ -383,6 +413,7 @@ class SentinelGuardApp:
         if isinstance(first, str):
             cause = first
         alarm_manager = getattr(self, "alarm_manager", None)
+        # ALARM_STARTED = siren is parcacigi basladi; ses hatalari drain_issues ile ayri kaydedilir.
         if alarm_manager is not None and getattr(alarm_manager, "alarm_active", False):
             self._alarm_logged = True
             self._alarm_trigger = trigger
@@ -408,6 +439,16 @@ class SentinelGuardApp:
             )
             if isinstance(info, str):
                 message = f"{message} ({info})"
+        if getattr(getattr(self, "security_manager", None), "last_event_followup", False) is True:
+            # Siren calarken gelen olay: kaydedilir (5 sn'de bir), alarm baslatmaz.
+            last = getattr(self, "_followup_logged_at", None)
+            if last is None:
+                last = self._followup_logged_at = {}
+            now = self._now()
+            if now - last.get(event_type, -FOLLOWUP_LOG_SECONDS) >= FOLLOWUP_LOG_SECONDS:
+                last[event_type] = now
+                self._log_event(event_type, "security", f"{message} (alarm sırasında)")
+            return
         self._log_event(event_type, "security", message)
         self._record_alarm_start(event_type)
 
@@ -688,52 +729,27 @@ class SentinelGuardApp:
                 self.sensor_health[name] = "active"
                 self.status_var.set("Koruma aktif. Kaldırma alarmı hazır.")
 
-    def _log_alarm_failed(self, error):
-        print(f"Alarm başlatma hatası: {error}")
-        if not getattr(self, "_alarm_failed_logged", False):
-            self._alarm_failed_logged = True
-            self._log_event("ALARM_FAILED", "system", "Siren başlatılamadı")
-
     def _retry_siren(self):
-        clock = getattr(self, "_retry_clock", time.monotonic)
-        now = clock()
-        window = self.SIREN_RETRY_SECONDS
-        # Kararli toparlanma: siren en az `window` sn kesintisiz aktif.
+        now = self._now()
+        # Kararli toparlanma: siren en az SIREN_RETRY_SECONDS kesintisiz aktif.
         if getattr(getattr(self, "alarm_manager", None), "alarm_active", False):
             since = getattr(self, "_siren_ok_since", None)
             if since is None:
                 self._siren_ok_since = now
-            elif now - since >= window:
-                self._alarm_failed_logged = False
+            elif now - since >= self.SIREN_RETRY_SECONDS:
                 self._logged_issue_codes = set()
         else:
             self._siren_ok_since = None
-        retry_at = getattr(self, "_siren_retry_at", None)
-        if retry_at is None:
-            # Ilk baslatma denemesi az once yapildi; hemen tekrar deneme.
-            self._siren_retry_at = now + window
-            return
-        if now < retry_at:
-            return
-        try:
-            attempted = self.security_manager.retry_alarm()
-        except Exception as error:
-            self._log_alarm_failed(error)
-            self._siren_retry_at = now + window
-            return
-        if attempted:
-            # Hiz siniri deneme zamanina bagli; sonuc onemsiz.
-            self._siren_retry_at = now + window
-            if getattr(self.alarm_manager, "alarm_active", False):
-                self._record_alarm_start()
+        # Hiz siniri _request_siren icinde (son denemeden itibaren).
+        self.security_manager.retry_alarm()
+        self._record_alarm_start()
 
     def _start_fault_alarm(self, cause):
-        self._capture_photo_once()
         try:
             self.security_manager.start_fault_alarm(cause)
             self._record_alarm_start(cause=cause)
         except Exception as error:
-            self._log_alarm_failed(error)
+            print(f"Alarm başlatma hatası: {error}")
         try:
             self.show_pin_window()
         except Exception as error:
@@ -760,13 +776,8 @@ class SentinelGuardApp:
                     getattr(self, "alarm_manager", None), "drain_issues", None
                 )
                 if drain_alarm_issues is not None:
-                    seen = getattr(self, "_logged_issue_codes", None)
-                    if seen is None:
-                        seen = self._logged_issue_codes = set()
                     for code, message in drain_alarm_issues():
-                        if code not in seen:
-                            seen.add(code)
-                            self._log_event(code, "alarm", message)
+                        self._log_alarm_issue(code, "alarm", message)
             except Exception as error:
                 print(f"Alarm kayıtları işlenemedi: {error}")
 
@@ -836,9 +847,10 @@ class SentinelGuardApp:
         self._unlock_pin_record()
         self._alarm_logged = False
         self._photo_started = False
-        self._alarm_failed_logged = False
+        self._photo_started = False
         self._logged_issue_codes = set()
-        self._siren_retry_at = None
+        self._followup_logged_at = {}
+        self._siren_retry_at = 0.0
         self._siren_ok_since = None
         self.stop_monitors()
         self.monitor_fault = False

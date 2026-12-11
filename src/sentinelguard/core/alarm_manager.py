@@ -45,7 +45,7 @@ class AlarmManager:
             except queue.Empty:
                 return issues
 
-    def start_alarm(self):
+    def start_alarm(self, sound_path=None):
         with self._lock:
             if (
                 self.alarm_thread
@@ -59,7 +59,7 @@ class AlarmManager:
 
             self.alarm_thread = threading.Thread(
                 target=self._play_alarm,
-                args=(self.stop_event,),
+                args=(self.stop_event, sound_path),
                 daemon=False,
                 name="SentinelGuardAlarm"
             )
@@ -78,7 +78,7 @@ class AlarmManager:
         except Exception:
             self._record_issue("ALARM_RESTORE_FAILED", message)
 
-    def _play_alarm(self, stop_event):
+    def _play_alarm(self, stop_event, sound_path=None):
         volume = None
         old_volume = None
         old_mute = None
@@ -124,24 +124,31 @@ class AlarmManager:
                 return
 
             wav_playing = False
-            try:
-                sound_path = get_alarm_sound_path()
-                if not sound_path.is_file():
-                    raise FileNotFoundError
+            packaged = get_alarm_sound_path()
+            candidates = [sound_path, packaged] if sound_path is not None else [packaged]
+            for candidate in candidates:
                 if stop_event.is_set():
                     return
-                winsound.PlaySound(
-                    str(sound_path),
-                    winsound.SND_FILENAME
-                    | winsound.SND_ASYNC
-                    | winsound.SND_LOOP
-                    | winsound.SND_NODEFAULT
-                )
-                wav_playing = True
-            except FileNotFoundError:
-                self._record_issue("ALARM_DEGRADED", "Siren dosyası bulunamadı")
-            except Exception:
-                self._record_issue("ALARM_DEGRADED", "Siren dosyası çalınamadı")
+                try:
+                    if not Path(candidate).is_file():
+                        raise FileNotFoundError
+                    winsound.PlaySound(
+                        str(candidate), winsound.SND_FILENAME | winsound.SND_ASYNC
+                        | winsound.SND_LOOP | winsound.SND_NODEFAULT
+                    )
+                    wav_playing = True
+                    break
+                except Exception as error:
+                    if candidate == sound_path:
+                        message = "Özel alarm sesi çalınamadı"
+                    elif sound_path is not None:
+                        # Özel ses hatası bu deneme için zaten bildirildi.
+                        continue
+                    elif isinstance(error, FileNotFoundError):
+                        message = "Siren dosyası bulunamadı"
+                    else:
+                        message = "Siren dosyası çalınamadı"
+                    self._record_issue("ALARM_DEGRADED", message)
 
             frequencies = cycle((2500, 1800))
             use_message_beep = False

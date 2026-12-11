@@ -439,3 +439,26 @@ def test_thread_start_failure_leaves_alarm_stoppable(alarm, monkeypatch):
         manager.start_alarm()
     assert manager.alarm_active is False
     manager.stop_alarm()
+
+
+@pytest.mark.parametrize("packaged_fails", [False, True])
+def test_custom_failure_uses_packaged_then_beep(alarm, packaged_fails):
+    manager, _, sound, _, _, packaged, playing = alarm
+    custom = packaged.with_name("usb.wav")
+    custom.touch()
+
+    def play(path, flags):
+        if path == str(custom) or (packaged_fails and path == str(packaged)):
+            raise RuntimeError
+        if path:
+            playing.set()
+
+    sound.PlaySound.side_effect = play
+    sound.Beep.side_effect = lambda *args: playing.set()
+    manager.start_alarm(custom)
+    assert playing.wait(2)
+    manager.stop_alarm()
+    assert sound.PlaySound.call_args_list[:2] == [call(str(custom), 15), call(str(packaged), 15)]
+    issues = manager.drain_issues()
+    assert issues == [("ALARM_DEGRADED", "Özel alarm sesi çalınamadı")]
+    assert sound.Beep.called == packaged_fails

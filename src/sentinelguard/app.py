@@ -6,9 +6,11 @@ burada kuruyoruz. Gercek Windows kilit ekrani saglamaz.
 
 import queue
 import time
+import winsound
 from tkinter import messagebox
 
-from sentinelguard.core.alarm_manager import AlarmManager
+from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
+from sentinelguard.core import alarm_sounds
 from sentinelguard.core.camera_capture import (
     CameraCapture,
     _read_settings,
@@ -86,6 +88,7 @@ class SentinelGuardApp:
 
     def __init__(self, root, audio_manager, pin_manager, update_controller=None, clock=time.monotonic):
         self.root = root
+        self._preview = None
         self.update_controller = update_controller
         self.audio_manager = audio_manager
         self.pin_manager = pin_manager
@@ -152,6 +155,9 @@ class SentinelGuardApp:
             on_arm=self.prepare_arm,
             on_audio_settings=self.open_audio_settings,
             on_pin_change=self.open_pin_change,
+            on_get_sound=self.get_sound,
+            on_set_sound=self.set_sound,
+            on_preview_sound=self.preview_sound,
             on_get_events=self.get_recent_events,
             on_get_last_alarm=self.get_last_alarm,
             on_request_pin=self.show_pin_window,
@@ -234,6 +240,26 @@ class SentinelGuardApp:
 
     def _settings_path(self):
         return getattr(self.audio_manager, "settings_path", None)
+
+    def get_sound(self, group):
+        return alarm_sounds.selected_path(self._settings_path() or default_settings_path(), group)
+
+    def set_sound(self, group, source):
+        if self.security_manager.is_armed or self.alarm_manager.alarm_active:
+            raise ValueError("Sesi değiştirmek için önce korumayı kapatın.")
+        alarm_sounds.set_sound(self._settings_path() or default_settings_path(), group, source)
+
+    def preview_sound(self, group):
+        if self.security_manager.is_armed or self.alarm_manager.alarm_active:
+            return
+        if self._preview and self._preview[0] == group and time.monotonic() < self._preview[1]:
+            winsound.PlaySound(None, 0)
+            self._preview = None
+            return
+        path = self.get_sound(group) or get_alarm_sound_path()
+        seconds = alarm_sounds.duration(path)
+        winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        self._preview = (group, time.monotonic() + seconds)
 
     def get_arm_summary(self):
         ui = _read_settings(self._settings_path() or default_settings_path()).get("ui")
@@ -372,6 +398,7 @@ class SentinelGuardApp:
 
     def _reset_alarm_session(self):
         self._alarm_logged = False
+        self._session_sound = None
         self._last_attempt = float("-inf")
         self._active_since = None
         self._recovered = False
@@ -384,10 +411,16 @@ class SentinelGuardApp:
             self._log_event(code, "alarm", message)
 
     def _try_start_siren(self):
+        if self._last_attempt == float("-inf"):
+            group = alarm_sounds.CAUSE_GROUP.get(self.security_manager.alarm_cause)
+            self._session_sound = self.get_sound(group)
         self._last_attempt = self.security_manager.clock()
         self._active_since = None
         try:
-            self.alarm_manager.start_alarm()
+            if self._session_sound is None:
+                self.alarm_manager.start_alarm()
+            else:
+                self.alarm_manager.start_alarm(self._session_sound)
         except Exception as error:
             self._alarm_issue("ALARM_FAILED", "Siren başlatılamadı")
             print(f"Alarm başlatma hatası: {error}")
@@ -582,6 +615,12 @@ class SentinelGuardApp:
         self.arming_after_id = self.root.after(3000, self.activate_protection)
 
     def activate_protection(self):
+        if getattr(self, "_preview", None):
+            try:
+                winsound.PlaySound(None, 0)
+            except RuntimeError:
+                pass
+            self._preview = None
         self.arming_after_id = None
         self.monitor_fault = False
         self._reset_alarm_session()

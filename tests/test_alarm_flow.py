@@ -167,3 +167,18 @@ def test_correct_pin_first_observes_expiration(session):
     assert history(app, "PIN_TIMEOUT") == ["PIN süresi doldu"]
     app.alarm_manager.start_alarm.assert_called_once()
     app._start_photo_capture.assert_called_once()
+
+
+def test_followup_and_retry_keep_first_sound(session):
+    app, now = session
+    settings = app._settings_path()
+    settings.write_text('{"alarm_sounds":{"usb":"usb.wav","power":"power.wav"}}')
+    app.event_router.handle_event("USB_CONNECTED")
+    selected = settings.parent / "sounds" / "usb.wav"
+    app.alarm_manager.start_alarm.assert_called_once_with(selected)
+    app.event_router.handle_event("POWER_DISCONNECTED")
+    settings.write_text("{}")
+    now[0] = 2
+    app._check_siren()
+    assert app.alarm_manager.start_alarm.call_count == 2
+    app.alarm_manager.start_alarm.assert_called_with(selected)

@@ -12,6 +12,7 @@ from sentinelguard.ui.main_window import MainWindow
 def make_app(tmp_path):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
     app.event_store = EventStore(tmp_path / "events.db")
+    app.audio_manager = SimpleNamespace(settings_path=tmp_path / 'settings.json')
     app._reset_alarm_session()
     app.alarm_manager = SimpleNamespace(alarm_active=False, start_alarm=Mock())
     app.security_manager = SecurityManager(app.alarm_manager)

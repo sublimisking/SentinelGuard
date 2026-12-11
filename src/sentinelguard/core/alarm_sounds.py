@@ -11,16 +11,14 @@ import time
 import wave
 
 from . import settings_store
+from .i18n import Names, t
 from .camera_capture import _read_settings
 
-GROUPS = {
-    "usb": "USB aygıtı",
-    "power": "Şarj kablosu",
-    "motion": "Hareket",
-    "camera": "Kamera kapatıldı",
-    "pin": "PIN süresi doldu",
-    "sensor": "Sensör arızası",
-}
+# Alarm nedeni adlari secili dilde okunur (Names tembel cevirir).
+GROUPS = Names({
+    group: f"alarm.reason.{group}"
+    for group in ("usb", "power", "motion", "camera", "pin", "sensor")
+})
 CAUSE_GROUP = {
     "USB_CONNECTED": "usb", "USB_DISCONNECTED": "usb",
     "POWER_DISCONNECTED": "power", "MOTION_DETECTED": "motion",
@@ -109,19 +107,19 @@ def duration(path):
 
 def validate_pcm_wav(path):
     if Path(path).stat().st_size > MAX_BYTES:
-        raise ValueError("Ses dosyası en çok 10 MB olabilir.")
+        raise ValueError(t("sounds.err.too_big"))
     try:
         with wave.open(str(path), "rb") as wav:
             frames = wav.getnframes()
             if wav.getcomptype() != "NONE" or frames <= 0 or wav.getframerate() <= 0:
                 raise wave.Error()
             if frames > 300 * wav.getframerate():
-                raise ValueError("Ses dosyası en çok 5 dakika olabilir.")
+                raise ValueError(t("sounds.err.too_long"))
             size = frames * wav.getnchannels() * wav.getsampwidth()
             if size > MAX_BYTES or len(wav.readframes(frames)) != size:
                 raise wave.Error()
     except (wave.Error, EOFError, struct.error) as error:
-        raise ValueError("Geçerli, sıkıştırılmamış bir PCM WAV dosyası seçin.") from error
+        raise ValueError(t("sounds.err.invalid_wav")) from error
 
 
 def _mark_orphaned(folder, old, keep):
@@ -179,9 +177,9 @@ def _store_copy(folder, group, source):
         with open(source, "rb") as file:
             data = file.read(MAX_BYTES + 1)
     except OSError as error:
-        raise ValueError("Seçilen WAV dosyası bulunamadı veya okunamadı.") from error
+        raise ValueError(t("sounds.err.unreadable")) from error
     if len(data) > MAX_BYTES:
-        raise ValueError("Ses dosyası en çok 10 MB olabilir.")
+        raise ValueError(t("sounds.err.too_big"))
     fd, temp_name = tempfile.mkstemp(dir=folder, prefix=".tmp-", suffix=".part")
     temp = Path(temp_name)
     try:

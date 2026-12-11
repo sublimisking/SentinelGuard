@@ -802,7 +802,7 @@ class MainWindow(ctk.CTkFrame):
         ctk.CTkLabel(
             camera_card,
             text=(
-                "Alarm çaldığında kamerayla tek fotoğraf çekilir. "
+                "Varsayılan olarak kapalıdır. Açarsanız alarm çaldığında kamerayla tek fotoğraf çekilir. "
                 "En fazla 5 fotoğraf saklanır; fotoğraflar yalnızca bu "
                 "bilgisayarda kalır."
             ),
@@ -817,10 +817,10 @@ class MainWindow(ctk.CTkFrame):
         )
         self.camera_switch.pack(anchor="w", padx=24, pady=(0, 24))
         try:
-            if self.on_get_camera_enabled is None or self.on_get_camera_enabled():
+            if self.on_get_camera_enabled is not None and self.on_get_camera_enabled():
                 self.camera_switch.select()
         except Exception:
-            self.camera_switch.select()
+            self.camera_switch.deselect()
 
         self.summary_switch = ctk.CTkSwitch(
             camera_card, text="Koruma açılırken sensör özetini göster",
@@ -843,7 +843,7 @@ class MainWindow(ctk.CTkFrame):
         ctk.CTkLabel(
             motion_card,
             text=(
-                "Kamera yalnızca koruma açıkken çalışır. Görüntü kaydedilmez "
+                "Varsayılan olarak kapalıdır. Açarsanız kamera yalnızca koruma açıkken çalışır. Görüntü kaydedilmez "
                 "ve hiçbir yere gönderilmez."
             ),
             font=font(13), text_color=MUTED,
@@ -871,7 +871,7 @@ class MainWindow(ctk.CTkFrame):
             state="normal" if motion_ready else "disabled",
         )
         self.motion_sensitivity.pack(anchor="w", padx=24, pady=(0, 24))
-        self._motion_enabled = True
+        self._motion_enabled = False
         self._motion_level = "medium"
         if self.on_get_motion_settings is not None:
             try:
@@ -956,7 +956,7 @@ class MainWindow(ctk.CTkFrame):
 
     def _refresh_motion_cards(self):
         armed, alarm_active, health, trigger = self._protection
-        motion_enabled = getattr(self, "_motion_enabled", True)
+        motion_enabled = getattr(self, "_motion_enabled", False)
         triggered_sensor = SENSOR_TRIGGERS.get(trigger) if alarm_active else None
         for key, (_, value) in self._sensor_labels.items():
             motion_sensor = key in self._motion_card_labels

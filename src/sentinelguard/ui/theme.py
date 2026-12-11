@@ -37,7 +37,6 @@ def asset_path(name):
 
 APP_USER_MODEL_ID = "SentinelGuard.App"
 logger = logging.getLogger(__name__)
-WINDOW_ICON_DELAYS_MS = (250, 700)
 
 
 def apply_app_icon(root):
@@ -95,9 +94,9 @@ def apply_app_icon(root):
 def apply_window_icon(window):
     """Ikincil (CTkToplevel/Toplevel) pencereye SentinelGuard logosunu koyar.
 
-    CustomTkinter CTkToplevel acildiktan ~200 ms sonra kendi ikonunu koyar;
-    bu yuzden hem hemen hem de gecikmeli olarak tekrar uygulanir. Hicbir
-    hata pencere acilisini bozmaz.
+    Ilk iconbitmap() cagrisi CTkToplevel'in bayragini ayarlar; boylece
+    CustomTkinter'in ~200 ms sonraki varsayilan ikonu devreye girmez.
+    Zamanlayici yoktur. Hicbir hata pencere acilisini bozmaz.
     """
     try:
         if sys.platform != "win32":
@@ -106,8 +105,6 @@ def apply_window_icon(window):
 
         def _apply():
             try:
-                if not window.winfo_exists():
-                    return
                 window.iconbitmap(icon)
                 import tkinter as tk
                 photo = tk.PhotoImage(file=str(asset_path("icon_256.png")))
@@ -117,8 +114,6 @@ def apply_window_icon(window):
                 logger.warning("Pencere ikonu uygulanamadi", exc_info=True)
 
         _apply()
-        for delay in WINDOW_ICON_DELAYS_MS:
-            window.after(delay, _apply)
     except Exception:
         logger.warning("Pencere ikonu planlanamadi", exc_info=True)
 

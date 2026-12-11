@@ -21,15 +21,16 @@ def test_helper_swallows_errors(monkeypatch, caplog):
     window.iconbitmap.side_effect = RuntimeError("boom")
     with caplog.at_level(logging.WARNING):
         theme.apply_window_icon(window)
-    assert window.after.call_count == len(theme.WINDOW_ICON_DELAYS_MS)
+    window.after.assert_not_called()
     assert "ikonu" in caplog.text
 
 
-def test_helper_swallows_after_failure(monkeypatch):
+def test_helper_schedules_nothing(monkeypatch):
     monkeypatch.setattr(theme.sys, "platform", "win32")
     window = Mock()
-    window.after.side_effect = RuntimeError("boom")
     theme.apply_window_icon(window)
+    window.iconbitmap.assert_called_once()
+    window.after.assert_not_called()
 
 
 def test_icon_assets_exist():

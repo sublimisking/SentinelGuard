@@ -1,5 +1,8 @@
 import json
+import os
 import re
+import subprocess
+import time
 import wave
 from unittest.mock import Mock
 
@@ -93,6 +96,11 @@ def test_preview_stop_ignores_runtime_error(monkeypatch):
     assert app._preview is None
 
 
+def _age(path, seconds=sounds.ORPHAN_MIN_AGE_SECONDS + 60):
+    old = time.time() - seconds
+    os.utime(path, (old, old))
+
+
 def _wavs(tmp_path):
     return sorted(p.name for p in (tmp_path / "sounds").glob("*.wav"))
 
@@ -117,20 +125,28 @@ def test_install_uses_unique_name_and_reset(tmp_path):
     assert dest.read_bytes() == raw
     assert json.loads(settings.read_text())["alarm_sounds"]["usb"] == dest.name
     sounds.set_sound(settings, "usb", None)
-    assert not dest.exists()
+    assert dest.exists()  # hemen silinmez
     assert sounds.selected_path(settings, "usb") is None
+    _age(dest)
+    sounds.cleanup_orphans(settings)
+    assert not dest.exists()
     assert json.loads(settings.read_text()) == {"camera": {"enabled": False}, "alarm_sounds": {"pin": "pin-" + "a" * 32 + ".wav"}}
 
 
-def test_successful_replace_deletes_old_file(tmp_path):
+def test_successful_replace_keeps_old_until_aged_cleanup(tmp_path):
     settings = tmp_path / "settings.json"
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
     old = sounds.selected_path(settings, "usb")
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
     new = sounds.selected_path(settings, "usb")
-    assert new != old and not old.exists() and new.exists()
-    assert _wavs(tmp_path) == [new.name]
+    assert new != old and old.exists() and new.exists()
     assert not list((tmp_path / "sounds").glob("*.part"))
+    sounds.cleanup_orphans(settings)  # yeni sahipsiz: silinmez
+    assert old.exists()
+    _age(old)
+    _age(new)
+    sounds.cleanup_orphans(settings)
+    assert _wavs(tmp_path) == [new.name]
 
 
 def test_settings_failure_removes_only_new_file(tmp_path, monkeypatch):
@@ -145,22 +161,16 @@ def test_settings_failure_removes_only_new_file(tmp_path, monkeypatch):
     assert old.read_bytes() == old_bytes and settings.read_bytes() == config
 
 
-def test_old_file_delete_failure_leaves_orphan_cleaned_later(tmp_path, monkeypatch):
-    from pathlib import Path
+def test_orphan_delete_failure_is_swallowed_and_retried(tmp_path, monkeypatch):
     settings = tmp_path / "settings.json"
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
     old = sounds.selected_path(settings, "usb")
-    real_unlink = Path.unlink
-
-    def unlink(self, *args, **kwargs):
-        if self == old:
-            raise PermissionError("kilitli")
-        return real_unlink(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "unlink", unlink)
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
     new = sounds.selected_path(settings, "usb")
-    assert new != old and old.exists()
+    _age(old)
+    monkeypatch.setattr(sounds.os, "unlink", Mock(side_effect=PermissionError("kilitli")))
+    sounds.cleanup_orphans(settings)
+    assert old.exists()
     monkeypatch.undo()
     sounds.cleanup_orphans(settings)
     assert _wavs(tmp_path) == [new.name]
@@ -176,13 +186,14 @@ def test_cleanup_skips_corrupt_settings_and_other_files(tmp_path):
     other = folder / "benim.wav"
     for path in (orphan, legacy, undo, other):
         path.write_bytes(b"x")
+        _age(path)
     settings.write_text("bozuk{")
     sounds.cleanup_orphans(settings)
     assert orphan.exists()
     settings.write_text('{"alarm_sounds":{}}')
     sounds.cleanup_orphans(settings)
-    assert not orphan.exists()
-    assert legacy.exists() and undo.exists() and other.exists()
+    assert not orphan.exists() and not legacy.exists()  # eski sabit ad da sahipsiz
+    assert undo.exists() and other.exists()
 
 
 def test_migrate_from_legacy_fixed_name(tmp_path):
@@ -195,7 +206,10 @@ def test_migrate_from_legacy_fixed_name(tmp_path):
     assert sounds.selected_path(settings, "usb") == legacy
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
     new = sounds.selected_path(settings, "usb")
-    assert new.name != "usb.wav" and not legacy.exists()
+    assert new.name != "usb.wav" and legacy.exists()
+    _age(legacy)
+    sounds.cleanup_orphans(settings)
+    assert not legacy.exists() and new.exists()
 
 
 def test_missing_selected_file_falls_back_to_default(tmp_path):
@@ -229,3 +243,60 @@ def test_never_overwrites_existing_file(tmp_path, monkeypatch):
     sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
     assert taken.read_bytes() == b"mevcut"
     assert sounds.selected_path(settings, "usb").name == "usb-" + "1" * 32 + ".wav"
+
+
+def test_young_orphan_not_deleted_old_orphan_deleted(tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"alarm_sounds":{}}')
+    folder = tmp_path / "sounds"
+    folder.mkdir()
+    young = folder / ("usb-" + "1" * 32 + ".wav")
+    old = folder / ("usb-" + "2" * 32 + ".wav")
+    young.write_bytes(b"x")
+    old.write_bytes(b"x")
+    _age(old)
+    sounds.cleanup_orphans(settings)
+    assert young.exists() and not old.exists()
+
+
+def test_cleanup_skips_junction_folder(tmp_path):
+    if os.name != "nt":
+        pytest.skip("junction yalniz Windows")
+    target = tmp_path / "hedef"
+    target.mkdir()
+    victim = target / ("usb-" + "3" * 32 + ".wav")
+    victim.write_bytes(b"x")
+    _age(victim)
+    settings = tmp_path / "ayar" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"alarm_sounds":{}}')
+    link = settings.parent / "sounds"
+    result = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+    if result.returncode != 0:
+        pytest.skip("junction olusturulamadi")
+    sounds.cleanup_orphans(settings)
+    assert victim.exists()
+
+
+def test_cleanup_skips_junction_in_parent_chain(tmp_path):
+    if os.name != "nt":
+        pytest.skip("junction yalniz Windows")
+    real = tmp_path / "gercek"
+    (real / "sounds").mkdir(parents=True)
+    victim = real / "sounds" / ("usb-" + "4" * 32 + ".wav")
+    victim.write_bytes(b"x")
+    _age(victim)
+    (real / "settings.json").write_text('{"alarm_sounds":{}}')
+    link = tmp_path / "baglanti"
+    result = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], capture_output=True)
+    if result.returncode != 0:
+        pytest.skip("junction olusturulamadi")
+    sounds.cleanup_orphans(link / "settings.json")
+    assert victim.exists()
+
+
+def test_startup_cleanup_exception_does_not_crash(monkeypatch, tmp_path):
+    app = app_module.SentinelGuardApp.__new__(app_module.SentinelGuardApp)
+    app.audio_manager = Mock(settings_path=tmp_path / "settings.json")
+    monkeypatch.setattr(sounds, "cleanup_orphans", Mock(side_effect=RuntimeError("boom")))
+    app._cleanup_orphan_sounds()

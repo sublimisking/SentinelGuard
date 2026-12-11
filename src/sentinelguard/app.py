@@ -121,10 +121,7 @@ class SentinelGuardApp:
             print(f"Kamera modülü başlatılamadı: {error}")
 
         self.alarm_manager = AlarmManager(audio_manager)
-        try:
-            alarm_sounds.cleanup_orphans(self._settings_path() or default_settings_path())
-        except Exception as error:
-            print(f"Sahipsiz ses temizliği atlandı: {error}")
+        self._cleanup_orphan_sounds()
         self.security_manager = SecurityManager(
             self.alarm_manager,
             pin_verifier=self._verify_pin,
@@ -244,6 +241,12 @@ class SentinelGuardApp:
 
     def _settings_path(self):
         return getattr(self.audio_manager, "settings_path", None)
+
+    def _cleanup_orphan_sounds(self):
+        try:
+            alarm_sounds.cleanup_orphans(self._settings_path() or default_settings_path())
+        except Exception as error:
+            print(f"Sahipsiz ses temizliği atlandı: {error}")
 
     def get_sound(self, group):
         return alarm_sounds.selected_path(self._settings_path() or default_settings_path(), group)

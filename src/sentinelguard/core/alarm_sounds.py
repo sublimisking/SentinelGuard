@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import struct
 import tempfile
+import time
 import wave
 
 from . import settings_store
@@ -27,6 +29,8 @@ CAUSE_GROUP = {
 }
 MAX_BYTES = 10 * 1024 * 1024
 logger = logging.getLogger(__name__)
+# Sahipsiz ses dosyasi bu kadar eskimeden silinmez (baska uygulama ornegi / calan ses).
+ORPHAN_MIN_AGE_SECONDS = 10 * 60
 _GROUP_ALT = "|".join(GROUPS)
 # Yeni ad: <neden>-<32 hex>.wav; eski tasarimdaki sabit ad: <neden>.wav
 _UNIQUE = re.compile(rf"^(?:{_GROUP_ALT})-[0-9a-f]{{32}}\.wav$")
@@ -50,9 +54,21 @@ def selected_path(settings_path, group):
     return None
 
 
+def _is_link(path):
+    """Sembolik baglanti ya da junction/reparse point mi (izlemeden bakar)."""
+    try:
+        if os.path.islink(path) or Path(path).is_junction():
+            return True
+        attrs = getattr(os.lstat(path), "st_file_attributes", 0)
+        return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    except OSError:
+        return True
+
+
 def cleanup_orphans(settings_path):
-    """Hicbir ayarin gostermedigi, yeni desene uyan .wav dosyalarini siler."""
+    """Ayarin gostermedigi, yeterince eski, desene uyan .wav dosyalarini siler."""
     settings_path = Path(settings_path)
+    folder = settings_path.parent / "sounds"
     with settings_store._lock_for(settings_path):
         data, corrupt = settings_store.read(settings_path)
         if corrupt or not settings_path.exists():
@@ -62,18 +78,24 @@ def cleanup_orphans(settings_path):
             sounds = {}
         if not isinstance(sounds, dict):
             return
+        absolute = Path(os.path.abspath(folder))
+        for candidate in (absolute, *absolute.parents):
+            if candidate.exists() and _is_link(candidate):
+                logger.warning("Ses klasoru baglanti iceriyor, temizlik atlandi: %s", candidate)
+                return
         referenced = {v for v in sounds.values() if isinstance(v, str)}
-        folder = settings_path.parent / "sounds"
         try:
-            entries = list(os.scandir(folder))
+            entries = list(os.scandir(absolute))
         except OSError:
             return
+        now = time.time()
         for entry in entries:
             try:
                 if (
-                    _UNIQUE.match(entry.name)
+                    (_UNIQUE.match(entry.name) or _LEGACY.match(entry.name))
                     and entry.name not in referenced
                     and entry.is_file(follow_symlinks=False)
+                    and now - entry.stat(follow_symlinks=False).st_mtime >= ORPHAN_MIN_AGE_SECONDS
                 ):
                     os.unlink(entry.path)
             except OSError as error:
@@ -102,17 +124,6 @@ def validate_pcm_wav(path):
         raise ValueError("Geçerli, sıkıştırılmamış bir PCM WAV dosyası seçin.") from error
 
 
-def _delete_old(folder, name, keep):
-    if name is None or name == keep:
-        return
-    path = folder / name
-    try:
-        if path.parent == folder and not path.is_symlink() and path.is_file():
-            path.unlink()
-    except OSError as error:
-        logger.warning("Eski ses silinemedi: %s (%s)", name, error)
-
-
 def set_sound(settings_path, group, source):
     if group not in GROUPS:
         raise ValueError("Bilinmeyen alarm grubu.")
@@ -123,14 +134,11 @@ def set_sound(settings_path, group, source):
         new_name = None
         if source is not None:
             new_name = _store_copy(folder, group, source)
-        previous = []
 
         def change(settings):
             current = settings.get("alarm_sounds")
             if not isinstance(current, dict):
                 current = settings["alarm_sounds"] = {}
-            old = current.get(group)
-            previous.append(old if _owned_name(group, old) else None)
             if new_name is not None:
                 current[group] = new_name
             else:
@@ -146,7 +154,7 @@ def set_sound(settings_path, group, source):
                 except OSError as error:
                     logger.warning("Yeni ses silinemedi: %s (%s)", new_name, error)
             raise
-        _delete_old(folder, previous[0] if previous else None, new_name)
+        # Eski dosya hemen silinmez; sahipsiz kalir, acilis temizligi yasi dolunca siler.
 
 
 def _store_copy(folder, group, source):

@@ -16,7 +16,8 @@ from sentinelguard.updates.update_checker import (
 from sentinelguard.updates.update_downloader import (
     UpdateDownloader,
     UpdateDownloadError,
-    select_installer
+    select_installer,
+    select_signature
 )
 from sentinelguard.updates.update_installer import (
     UpdateInstaller,
@@ -57,6 +58,7 @@ class UpdateController:
 
         self.release: ReleaseInfo | None = None
         self.busy = False
+        self._tag = ""
 
         self._on_status: Callable[[str], None] = lambda text: None
         self._on_available: Callable[[ReleaseInfo | None], None] = (
@@ -71,7 +73,9 @@ class UpdateController:
         return cls(
             root,
             VersionManager(checker, include_prerelease=INCLUDE_PRERELEASE),
-            UpdateDownloader(),
+            UpdateDownloader(
+                owner=GITHUB_OWNER, repo=GITHUB_REPO
+            ),
             UpdateInstaller()
         )
 
@@ -117,6 +121,17 @@ class UpdateController:
             self._on_status("Bu sürümde Windows kurulum dosyası yok.")
             return
 
+        sig_asset = select_signature(self.release, asset)
+
+        if sig_asset is None:
+            self._on_status(
+                "Bu sürümde imza dosyası (.sig) yok; "
+                "güvenlik nedeniyle kurulum yapılmadı."
+            )
+            return
+
+        tag = self.release.tag
+        self._tag = tag
         self._can_launch = can_launch
         self._shutdown = shutdown
         self.busy = True
@@ -127,7 +142,12 @@ class UpdateController:
 
         def work():
             try:
-                path = self.downloader.download(asset, progress=progress)
+                path = self.downloader.download(
+                    asset,
+                    progress=progress,
+                    sig_asset=sig_asset,
+                    tag=tag
+                )
                 self._queue.put(("downloaded", path))
             except UpdateDownloadError as error:
                 self._queue.put(("error", f"İndirme başarısız: {error}"))
@@ -191,6 +211,6 @@ class UpdateController:
 
         try:
             self._on_status("Kurulum başlatılıyor...")
-            self.installer.launch(path, self._shutdown)
+            self.installer.launch(path, self._shutdown, tag=self._tag)
         except UpdateInstallError as error:
             self._on_status(f"Kurulum başarısız: {error}")

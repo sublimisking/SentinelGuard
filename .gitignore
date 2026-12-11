@@ -55,3 +55,6 @@ settings.json
 .codex-tmp/
 pytest-alarm-*/
 UsershasmeAppData*/
+
+# Imzalama anahtarlari
+*.key

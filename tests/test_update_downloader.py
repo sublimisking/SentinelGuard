@@ -78,7 +78,7 @@ class Resp(BytesIO):
 def serve(monkeypatch, data=DATA, sig=None, final_sig=None, final=None):
     sig = sign() if sig is None else sig
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         url = request.full_url
         is_sig = url.endswith(".sig")
         resp = Resp(sig if is_sig else data)
@@ -147,7 +147,7 @@ def test_unsafe_name_refused(monkeypatch, tmp_path):
 
 def test_network_error(monkeypatch, tmp_path):
 
-    def fail(request, timeout):
+    def fail(request, timeout, **kwargs):
         raise URLError("offline")
 
     monkeypatch.setattr(dl_module, "urlopen", fail)
@@ -253,8 +253,8 @@ def test_exe_redirect_to_untrusted_host_refused(monkeypatch, tmp_path):
 def test_redirect_to_githubusercontent_allowed(monkeypatch, tmp_path):
     serve(
         monkeypatch,
-        final="https://objects.githubusercontent.com/a",
-        final_sig="https://objects.githubusercontent.com/b"
+        final="https://release-assets.githubusercontent.com/a",
+        final_sig="https://release-assets.githubusercontent.com/b"
     )
 
     assert dl(tmp_path).download(make_asset()).exists()
@@ -305,3 +305,67 @@ def test_symlink_sig_target_refused(monkeypatch, tmp_path):
 
     assert victim.read_text() == "keep"
     assert not list(tmp_path.glob("*.part"))
+
+
+def test_other_githubusercontent_host_refused(monkeypatch, tmp_path):
+    serve(monkeypatch, final="https://objects.githubusercontent.com/a")
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+
+def test_redirect_handler_checks_before_following():
+    from urllib.request import Request
+
+    seen = []
+
+    def check(url):
+        seen.append(url)
+        if "evil" in url:
+            raise UpdateDownloadError("x")
+
+    handler = dl_module._CheckedRedirect(check)
+    req = Request("https://github.com/o/r/releases/download/v/x")
+
+    with pytest.raises(UpdateDownloadError):
+        handler.redirect_request(
+            req, None, 302, "Found", {}, "https://evil.example.com/x"
+        )
+
+    ok = handler.redirect_request(
+        req, None, 302, "Found", {},
+        "https://release-assets.githubusercontent.com/x"
+    )
+
+    assert ok is not None and len(seen) == 2
+
+
+def test_cleanup_leaves_other_downloads_files(monkeypatch, tmp_path):
+    serve(monkeypatch, sig=b"garbage")
+    other_part = tmp_path / "SentinelGuard-Setup.exe.part"
+    other_sig = tmp_path / "SentinelGuard-Setup.exe.abcd.sigpart"
+    other_part.write_bytes(b"other")
+    other_sig.write_bytes(b"other")
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert other_part.read_bytes() == b"other"
+    assert other_sig.read_bytes() == b"other"
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_temp_names_are_unique(monkeypatch, tmp_path):
+    serve(monkeypatch)
+    names = []
+    real = UpdateDownloader._create_new
+
+    def spy(path):
+        names.append(path.name)
+        return real(path)
+
+    monkeypatch.setattr(UpdateDownloader, "_create_new", staticmethod(spy))
+    dl(tmp_path).download(make_asset())
+    dl(tmp_path).download(make_asset())
+
+    assert len(names) == len(set(names)) == 4

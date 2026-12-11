@@ -32,3 +32,8 @@ Imzalanan mesaj: `SentinelGuard-update-v1\n<surum etiketi>\n<installer adi>\n<sh
   kullanilmayanlari iptal et; token'i repoya veya betige yazma.
 - Imza, hesap ele gecirilse bile saldirganin sahte guncelleme
   yayinlamasini engeller; ama gizli anahtar GitHub'da tutulmamali.
+
+## Kabul edilen risk
+Kilitli tutamacin gercek yolu dogrulanir, ancak ayni kullanici hesabinda
+kod calistirabilen bir saldirgan klasor/junction ile oynayabilir; bu tehdit
+modelinin disindadir ve kabul edilen risktir.

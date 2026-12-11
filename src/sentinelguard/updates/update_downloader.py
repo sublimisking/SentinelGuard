@@ -1,12 +1,13 @@
 import hashlib
 import os
 import re
+import secrets
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from sentinelguard.updates.update_checker import (
     ReleaseAsset,
@@ -28,6 +29,33 @@ DEFAULT_UPDATE_DIR = Path(tempfile.gettempdir()) / "SentinelGuard-Updates"
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 _RELEASE_PATH = re.compile(r"^/[^/]+/[^/]+/releases/download/", re.I)
 _DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
+
+
+# GitHub release dosyalarinin gercekte yonlendirildigi host
+# (HEAD istegiyle dogrulandi).
+ALLOWED_HOSTS = frozenset({
+    "github.com",
+    "release-assets.githubusercontent.com",
+})
+
+
+class _CheckedRedirect(HTTPRedirectHandler):
+    """Her yonlendirme hedefini izlemeden once dogrular."""
+
+    def __init__(self, check):
+        super().__init__()
+        self._check = check
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._check(newurl)
+        return super().redirect_request(
+            req, fp, code, msg, headers, newurl
+        )
+
+
+def urlopen(request, timeout, redirect_check=None):
+    handlers = [_CheckedRedirect(redirect_check)] if redirect_check else []
+    return build_opener(*handlers).open(request, timeout=timeout)
 
 
 class UpdateDownloadError(RuntimeError):
@@ -115,11 +143,17 @@ class UpdateDownloader:
         self.target_dir.mkdir(parents=True, exist_ok=True)
 
         final_path = self.target_dir / asset.name
-        part_path = final_path.with_name(final_path.name + ".part")
+        token = secrets.token_hex(8)
+        part_path = final_path.with_name(
+            f"{final_path.name}.{token}.part"
+        )
+        sig_tmp = final_path.with_name(
+            f"{final_path.name}.{token}.sigpart"
+        )
 
         sig_path = final_path.with_name(final_path.name + SIG_SUFFIX)
 
-        for target in (final_path, part_path, sig_path):
+        for target in (final_path, sig_path):
             if target.is_symlink():
                 raise UpdateDownloadError(
                     "Hedef dosya sembolik baglanti; reddedildi."
@@ -163,35 +197,36 @@ class UpdateDownloader:
                 sig_bytes, tag, asset.name, digest_hex, self.public_key
             )
 
-            with self._create_new(sig_path) as handle:
+            with self._create_new(sig_tmp) as handle:
                 handle.write(sig_bytes)
 
+            os.replace(sig_tmp, sig_path)
             os.replace(part_path, final_path)
 
         except SignatureError as error:
-            self._cleanup(part_path, sig_path)
+            self._cleanup(part_path, sig_tmp)
             raise UpdateDownloadError(
                 "Imza dogrulamasi basarisiz; kurulum yapilmadi."
             ) from error
 
         except UpdateDownloadError:
-            self._cleanup(part_path, sig_path)
+            self._cleanup(part_path, sig_tmp)
             raise
 
         except HTTPError as error:
-            self._cleanup(part_path, sig_path)
+            self._cleanup(part_path, sig_tmp)
             raise UpdateDownloadError(
                 f"Indirme HTTP hatasi: {error.code}"
             ) from error
 
         except (URLError, TimeoutError, OSError) as error:
-            self._cleanup(part_path, sig_path)
+            self._cleanup(part_path, sig_tmp)
             raise UpdateDownloadError(
                 "Guncelleme indirilemedi."
             ) from error
 
         except BaseException:
-            self._cleanup(part_path, sig_path)
+            self._cleanup(part_path, sig_tmp)
             raise
 
         return final_path
@@ -205,10 +240,7 @@ class UpdateDownloader:
             or parts.username is not None
             or parts.password is not None
             or parts.port not in (None, 443)
-            or not (
-                host == "github.com"
-                or host.endswith(".githubusercontent.com")
-            )
+            or host not in ALLOWED_HOSTS
         ):
             raise UpdateDownloadError("Guvenilmeyen indirme adresi.")
 
@@ -241,7 +273,11 @@ class UpdateDownloader:
             }
         )
 
-        response = urlopen(request, timeout=self.timeout)
+        response = urlopen(
+            request,
+            timeout=self.timeout,
+            redirect_check=self._check_url
+        )
 
         try:
             final = response.geturl()
@@ -264,11 +300,6 @@ class UpdateDownloader:
             raise UpdateDownloadError(
                 "Hedef dosya sembolik baglanti; reddedildi."
             )
-
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
 
         flags = (
             os.O_WRONLY | os.O_CREAT | os.O_EXCL

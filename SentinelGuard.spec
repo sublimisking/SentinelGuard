@@ -10,7 +10,11 @@ datas = [
 if Path('assets/fonts').is_dir():
     datas.append(('assets/fonts', 'assets/fonts'))
 binaries = []
-hiddenimports = ['cryptography.hazmat.primitives.asymmetric.ed25519']
+hiddenimports = [
+    'cryptography.hazmat.primitives.asymmetric.ed25519',
+    'win32file',
+    'pywintypes',
+]
 tmp_ret = collect_all('customtkinter')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('pycaw')

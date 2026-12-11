@@ -215,13 +215,13 @@ def test_locked_real_exe_still_runs(tmp_path):
     exe = tmp_path / "x.exe"
     shutil.copy(r"C:\Windows\System32\whoami.exe", exe)
 
-    with _Installer._open_locked(exe):
+    with _Installer._open_locked(exe)[0]:
         result = subprocess.run([str(exe)], capture_output=True)
 
     assert result.returncode == 0
 
 
-def test_fallback_without_pywin32(monkeypatch, tmp_path):
+def _no_pywin32(monkeypatch):
     import builtins
 
     real_import = builtins.__import__
@@ -232,9 +232,68 @@ def test_fallback_without_pywin32(monkeypatch, tmp_path):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
+
+
+def test_windows_without_pywin32_fails_closed(monkeypatch, tmp_path):
+    monkeypatch.setattr(inst_module, "_IS_WINDOWS", True)
+    _no_pywin32(monkeypatch)
+    exe = make_exe(tmp_path)
+    popen = Recorder()
+    closed = []
+
+    with pytest.raises(UpdateInstallError):
+        UpdateInstaller(tmp_path, popen).launch(
+            exe, lambda: closed.append(True)
+        )
+
+    assert popen.calls == [] and closed == []
+
+
+def test_non_windows_fallback_unlocked(monkeypatch, tmp_path):
+    monkeypatch.setattr(inst_module, "_IS_WINDOWS", False)
     exe = make_exe(tmp_path)
     popen = Recorder()
 
     UpdateInstaller(tmp_path, popen).launch(exe, lambda: None)
 
     assert len(popen.calls) == 1
+
+
+def test_real_path_outside_allowed_refused(monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    exe = make_exe(allowed)
+    evil = make_exe(other)
+    popen = Recorder()
+
+    monkeypatch.setattr(
+        _Installer, "_open_locked",
+        staticmethod(lambda path: (open(evil, "rb"), evil))
+    )
+
+    with pytest.raises(UpdateInstallError):
+        UpdateInstaller(allowed, popen).launch(exe, lambda: None)
+
+    assert popen.calls == []
+
+
+def test_popen_gets_real_path(tmp_path):
+    exe = make_exe(tmp_path)
+    popen = Recorder()
+
+    UpdateInstaller(tmp_path, popen).launch(exe, lambda: None)
+
+    assert popen.calls[0][0][0] == str(exe.resolve())
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt", reason="Windows kilit testi"
+)
+def test_locked_handle_reports_final_path(tmp_path):
+    exe = make_exe(tmp_path)
+    handle, real = _Installer._open_locked(exe)
+    handle.close()
+
+    assert str(real).lower() == str(exe.resolve()).lower()

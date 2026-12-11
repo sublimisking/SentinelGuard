@@ -24,7 +24,7 @@ from sentinelguard.ui.theme import (
     LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style, asset_path,
 )
 
-WHATS_NEW_COUNT = 5
+WHATS_NEW_COUNT = 7
 
 
 def whats_new_items():

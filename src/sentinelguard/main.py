@@ -86,6 +86,7 @@ def main():
 
     root.deiconify()
     root.lift()
+    app.restore_protection()
     root.mainloop()
 
 

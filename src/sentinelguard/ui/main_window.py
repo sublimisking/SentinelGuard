@@ -461,6 +461,7 @@ class MainWindow(ctk.CTkFrame):
             self._show_list_notice(self._events_notice, "Henüz kaydedilmiş güvenlik olayı yok.")
             return
 
+        event_labels = {"PROTECTION_RESTORED": "Koruma geri yüklendi"}
         category_names = {
             "security": "GÜVENLİK",
             "alarm": "ALARM",
@@ -485,7 +486,7 @@ class MainWindow(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 header,
-                text=category_names.get(event.category, "OLAY"),
+                text=event_labels.get(event.code, category_names.get(event.category, "OLAY")),
                 font=font(10, "semibold"),
                 text_color=category_colors.get(event.category, MUTED),
             ).pack(side="left")

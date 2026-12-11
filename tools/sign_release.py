@@ -18,6 +18,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from sentinelguard.updates.update_signing import (  # noqa: E402
+    SignatureError,
+    verify_signature
+)
+
 MESSAGE_PREFIX = b"SentinelGuard-update-v1\n"
 KEY_PATH = (
     Path(os.path.expanduser("~"))
@@ -52,7 +59,7 @@ def keygen() -> int:
     return 0
 
 
-def sign(exe: Path, version: str) -> int:
+def sign(exe: Path, version: str, public_key: bytes | None = None) -> int:
     if not KEY_PATH.is_file():
         print(
             f"HATA: gizli anahtar yok: {KEY_PATH}. "
@@ -76,7 +83,21 @@ def sign(exe: Path, version: str) -> int:
         + exe.name.encode() + b"\n" + digest.encode()
     )
     sig_path = exe.with_name(exe.name + ".sig")
-    sig_path.write_bytes(base64.b64encode(key.sign(message)))
+    sig_bytes = base64.b64encode(key.sign(message))
+
+    try:
+        verify_signature(
+            sig_bytes, version, exe.name, digest, public_key
+        )
+    except SignatureError:
+        sig_path.unlink(missing_ok=True)
+        print(
+            "HATA: imza kodda gomulu genel anahtarla dogrulanmadi. "
+            "Gizli anahtar yanlis; .sig yazilmadi."
+        )
+        return 2
+
+    sig_path.write_bytes(sig_bytes)
     print(f"Imza yazildi: {sig_path}")
     return 0
 

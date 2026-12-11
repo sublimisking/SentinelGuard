@@ -68,13 +68,22 @@ def dl(tmp_path, sig_asset=SIG_ASSET, **kwargs):
     return downloader
 
 
-def serve(monkeypatch, data=DATA, sig=None):
+class Resp(BytesIO):
+    final = None
+
+    def geturl(self):
+        return self.final
+
+
+def serve(monkeypatch, data=DATA, sig=None, final_sig=None, final=None):
     sig = sign() if sig is None else sig
 
     def fake_urlopen(request, timeout):
-        if request.full_url.endswith(".sig"):
-            return BytesIO(sig)
-        return BytesIO(data)
+        url = request.full_url
+        is_sig = url.endswith(".sig")
+        resp = Resp(sig if is_sig else data)
+        resp.final = (final_sig if is_sig else final) or url
+        return resp
 
     monkeypatch.setattr(dl_module, "urlopen", fake_urlopen)
 
@@ -218,3 +227,81 @@ def test_garbage_or_oversize_signature_refused(monkeypatch, tmp_path):
             dl(tmp_path).download(make_asset())
 
         assert list(tmp_path.iterdir()) == []
+
+
+EVIL = "https://evil.example.com/x.sig"
+
+
+def test_sig_redirect_to_untrusted_host_refused(monkeypatch, tmp_path):
+    serve(monkeypatch, final_sig=EVIL)
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_exe_redirect_to_untrusted_host_refused(monkeypatch, tmp_path):
+    serve(monkeypatch, final="http://github.com/x")
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_redirect_to_githubusercontent_allowed(monkeypatch, tmp_path):
+    serve(
+        monkeypatch,
+        final="https://objects.githubusercontent.com/a",
+        final_sig="https://objects.githubusercontent.com/b"
+    )
+
+    assert dl(tmp_path).download(make_asset()).exists()
+
+
+def test_untrusted_first_sig_url_refused(monkeypatch, tmp_path):
+    serve(monkeypatch)
+    bad = ReleaseAsset("SentinelGuard-Setup.exe.sig", EVIL, None, None)
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path, sig_asset=bad).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_other_repo_path_refused(monkeypatch, tmp_path):
+    serve(monkeypatch)
+    downloader = dl(tmp_path)
+    downloader.owner, downloader.repo = "me", "mine"
+
+    with pytest.raises(UpdateDownloadError):
+        downloader.download(make_asset())
+
+
+def test_failure_after_download_removes_part(monkeypatch, tmp_path):
+    serve(monkeypatch, sig=b"garbage")
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert not list(tmp_path.glob("*.part"))
+    assert not list(tmp_path.glob("*.sig"))
+
+
+def test_symlink_sig_target_refused(monkeypatch, tmp_path):
+    serve(monkeypatch)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    link = tmp_path / "SentinelGuard-Setup.exe.sig"
+
+    try:
+        link.symlink_to(victim)
+    except OSError:
+        pytest.skip("sembolik baglanti olusturulamadi")
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert victim.read_text() == "keep"
+    assert not list(tmp_path.glob("*.part"))

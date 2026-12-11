@@ -177,3 +177,64 @@ def test_foreign_key_refused(tmp_path):
         )
 
     assert popen.calls == []
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt", reason="Windows kilit testi"
+)
+def test_file_locked_against_write_and_delete_until_popen(tmp_path):
+    exe = make_exe(tmp_path)
+    seen = {}
+
+    def popen(args, **kwargs):
+        try:
+            open(exe, "ab").close()
+            seen["write"] = True
+        except OSError:
+            seen["write"] = False
+        try:
+            exe.unlink()
+            seen["delete"] = True
+        except OSError:
+            seen["delete"] = False
+
+    UpdateInstaller(tmp_path, popen).launch(exe, lambda: None)
+
+    assert seen == {"write": False, "delete": False}
+    # Tutamac Popen sonrasi kapanir.
+    exe.unlink()
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt", reason="Windows kilit testi"
+)
+def test_locked_real_exe_still_runs(tmp_path):
+    import shutil
+    import subprocess
+
+    exe = tmp_path / "x.exe"
+    shutil.copy(r"C:\Windows\System32\whoami.exe", exe)
+
+    with _Installer._open_locked(exe):
+        result = subprocess.run([str(exe)], capture_output=True)
+
+    assert result.returncode == 0
+
+
+def test_fallback_without_pywin32(monkeypatch, tmp_path):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name in ("win32file", "msvcrt"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    exe = make_exe(tmp_path)
+    popen = Recorder()
+
+    UpdateInstaller(tmp_path, popen).launch(exe, lambda: None)
+
+    assert len(popen.calls) == 1

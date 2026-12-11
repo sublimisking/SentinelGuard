@@ -73,7 +73,9 @@ class UpdateController:
         return cls(
             root,
             VersionManager(checker, include_prerelease=INCLUDE_PRERELEASE),
-            UpdateDownloader(),
+            UpdateDownloader(
+                owner=GITHUB_OWNER, repo=GITHUB_REPO
+            ),
             UpdateInstaller()
         )
 

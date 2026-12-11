@@ -20,7 +20,11 @@ Imzalanan mesaj: `SentinelGuard-update-v1\n<surum etiketi>\n<installer adi>\n<sh
 - Anahtar kaybolursa eski istemciler yeni guncellemeleri kabul etmez.
   Anahtar degisimi, eski anahtarla imzali ve yeni genel anahtari iceren
   yeni bir surumle yapilir; once bu gecis surumu yayinlanmalidir.
-- Anahtar sizarsa: hemen gecis surumunu eski anahtarla yayinla.
+- Anahtar sizarsa: yeni anahtara gecis surumu hala eski (sizmis) anahtarla
+  imzalanmak zorundadir. Saldirgan da o anahtarla imza atabildiginden,
+  gecis tamamlanana kadar eski istemciler saldirganin imzaladigi guncellemeyi
+  de kabul eder. Bu yuzden anahtar sizarsa kullanicilara elle yeniden kurulum
+  (yeni genel anahtar iceren temiz Setup.exe) duyurusu yapmak gerekir.
 
 ## GitHub hesabi
 - 2FA zorunlu (tercihen passkey / donanim anahtari).

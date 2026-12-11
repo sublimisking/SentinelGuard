@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -7,8 +8,9 @@ from pathlib import Path
 from sentinelguard.updates.update_downloader import DEFAULT_UPDATE_DIR
 from sentinelguard.updates.update_signing import (
     SIG_SUFFIX,
+    MAX_SIG_BYTES,
     SignatureError,
-    verify_file
+    verify_signature
 )
 
 
@@ -61,41 +63,93 @@ class UpdateInstaller:
 
         path = self._validate(installer)
 
-        # TOCTOU: Popen'dan hemen once sha256 ve imza yeniden dogrulanir.
-        try:
-            if not tag:
-                raise SignatureError("Surum etiketi yok.")
-
-            verify_file(
-                path,
-                path.with_name(path.name + SIG_SUFFIX),
-                tag,
-                self._public_key
-            )
-        except SignatureError as error:
-            raise UpdateInstallError(
-                "Kurulum dosyasinin imzasi dogrulanamadi; "
-                "kurulum baslatilmadi."
-            ) from error
-
+        # TOCTOU: dosya yazma/silme paylasimi olmadan kilitli acilir;
+        # sha256 ve imza bu tutamactan okunan baytlarla dogrulanir,
+        # tutamac Popen baslayana kadar acik kalir.
         flags = (
             getattr(subprocess, "DETACHED_PROCESS", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         )
 
         try:
-            self._popen(
-                self.build_command(path),
-                creationflags=flags,
-                close_fds=True,
-                cwd=str(path.parent)
-            )
+            with self._open_locked(path) as locked:
+                try:
+                    if not tag:
+                        raise SignatureError("Surum etiketi yok.")
+
+                    with open(
+                        path.with_name(path.name + SIG_SUFFIX), "rb"
+                    ) as handle:
+                        sig = handle.read(MAX_SIG_BYTES + 1)
+
+                    verify_signature(
+                        sig, tag, path.name,
+                        self._hash_stream(locked), self._public_key
+                    )
+                except (SignatureError, OSError) as error:
+                    raise UpdateInstallError(
+                        "Kurulum dosyasinin imzasi dogrulanamadi; "
+                        "kurulum baslatilmadi."
+                    ) from error
+
+                try:
+                    self._popen(
+                        self.build_command(path),
+                        creationflags=flags,
+                        close_fds=True,
+                        cwd=str(path.parent)
+                    )
+                except OSError as error:
+                    raise UpdateInstallError(
+                        "Kurulum baslatilamadi."
+                    ) from error
         except OSError as error:
             raise UpdateInstallError(
-                "Kurulum baslatilamadi."
+                "Kurulum dosyasi kilitlenemedi."
             ) from error
 
         shutdown()
+
+    @staticmethod
+    def _hash_stream(stream) -> str:
+        hasher = hashlib.sha256()
+
+        while True:
+            chunk = stream.read(1024 * 1024)
+
+            if not chunk:
+                break
+
+            hasher.update(chunk)
+
+        return hasher.hexdigest()
+
+    @staticmethod
+    def _open_locked(path: Path):
+        """Dosyayi yalniz okuma paylasimiyla acar (yazma/silme engelli).
+
+        Windows'ta pywin32 ile; yoksa veya Windows disinda yedek yol:
+        kilitsiz normal acilis.
+        """
+
+        try:
+            import msvcrt
+            import win32file
+        except ImportError:
+            return open(path, "rb")
+
+        handle = win32file.CreateFile(
+            str(path),
+            win32file.GENERIC_READ,
+            win32file.FILE_SHARE_READ,
+            None,
+            win32file.OPEN_EXISTING,
+            0,
+            None
+        )
+        fd = msvcrt.open_osfhandle(int(handle.Detach()), os.O_RDONLY)
+
+        return os.fdopen(fd, "rb")
 
     def _validate(self, installer: Path) -> Path:
 

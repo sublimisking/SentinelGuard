@@ -5,6 +5,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from sentinelguard.updates.update_checker import (
@@ -25,6 +26,7 @@ CHUNK_SIZE = 64 * 1024
 DEFAULT_UPDATE_DIR = Path(tempfile.gettempdir()) / "SentinelGuard-Updates"
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+_RELEASE_PATH = re.compile(r"^/[^/]+/[^/]+/releases/download/", re.I)
 _DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 
 
@@ -66,7 +68,9 @@ class UpdateDownloader:
         target_dir: Path | None = None,
         timeout: float = 30.0,
         require_digest: bool = True,
-        public_key: bytes | None = None
+        public_key: bytes | None = None,
+        owner: str | None = None,
+        repo: str | None = None
     ):
         if timeout <= 0:
             raise ValueError("Zaman asimi pozitif olmali.")
@@ -75,6 +79,8 @@ class UpdateDownloader:
         self.timeout = timeout
         self.require_digest = require_digest
         self.public_key = public_key
+        self.owner = owner
+        self.repo = repo
 
     def download(
         self,
@@ -111,109 +117,178 @@ class UpdateDownloader:
         final_path = self.target_dir / asset.name
         part_path = final_path.with_name(final_path.name + ".part")
 
+        sig_path = final_path.with_name(final_path.name + SIG_SUFFIX)
+
+        for target in (final_path, part_path, sig_path):
+            if target.is_symlink():
+                raise UpdateDownloadError(
+                    "Hedef dosya sembolik baglanti; reddedildi."
+                )
+
+        hasher = hashlib.sha256()
+        received = 0
+
+        try:
+            with self._open_url(asset.download_url) as response:
+                out = self._create_new(part_path)
+
+                with out:
+                    while True:
+                        chunk = response.read(CHUNK_SIZE)
+
+                        if not chunk:
+                            break
+
+                        received += len(chunk)
+
+                        if received > MAX_DOWNLOAD_BYTES:
+                            raise UpdateDownloadError("Dosya cok buyuk.")
+
+                        hasher.update(chunk)
+                        out.write(chunk)
+
+                        if progress:
+                            progress(received, asset.size)
+
+            if asset.size is not None and received != asset.size:
+                raise UpdateDownloadError("Dosya boyutu tutmuyor.")
+
+            digest_hex = hasher.hexdigest()
+
+            if expected_hash and digest_hex != expected_hash:
+                raise UpdateDownloadError("SHA256 dogrulamasi basarisiz.")
+
+            sig_bytes = self._fetch_signature(sig_asset)
+            verify_signature(
+                sig_bytes, tag, asset.name, digest_hex, self.public_key
+            )
+
+            with self._create_new(sig_path) as handle:
+                handle.write(sig_bytes)
+
+            os.replace(part_path, final_path)
+
+        except SignatureError as error:
+            self._cleanup(part_path, sig_path)
+            raise UpdateDownloadError(
+                "Imza dogrulamasi basarisiz; kurulum yapilmadi."
+            ) from error
+
+        except UpdateDownloadError:
+            self._cleanup(part_path, sig_path)
+            raise
+
+        except HTTPError as error:
+            self._cleanup(part_path, sig_path)
+            raise UpdateDownloadError(
+                f"Indirme HTTP hatasi: {error.code}"
+            ) from error
+
+        except (URLError, TimeoutError, OSError) as error:
+            self._cleanup(part_path, sig_path)
+            raise UpdateDownloadError(
+                "Guncelleme indirilemedi."
+            ) from error
+
+        except BaseException:
+            self._cleanup(part_path, sig_path)
+            raise
+
+        return final_path
+
+    def _check_url(self, url: str) -> None:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+
+        if (
+            parts.scheme != "https"
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port not in (None, 443)
+            or not (
+                host == "github.com"
+                or host.endswith(".githubusercontent.com")
+            )
+        ):
+            raise UpdateDownloadError("Guvenilmeyen indirme adresi.")
+
+    def _check_first_url(self, url: str) -> None:
+        self._check_url(url)
+        parts = urlsplit(url)
+
+        if (parts.hostname or "").lower() != "github.com":
+            raise UpdateDownloadError("Guvenilmeyen indirme adresi.")
+
+        if self.owner and self.repo:
+            prefix = f"/{self.owner}/{self.repo}/releases/download/"
+            ok = parts.path.lower().startswith(prefix.lower())
+        else:
+            ok = _RELEASE_PATH.match(parts.path) is not None
+
+        if not ok:
+            raise UpdateDownloadError("Guvenilmeyen indirme adresi.")
+
+    def _open_url(self, url: str):
+        """Adresi dogrulayip acar; yonlendirme sonrasi son adresi de."""
+
+        self._check_first_url(url)
+
         request = Request(
-            asset.download_url,
+            url,
             headers={
                 "Accept": "application/octet-stream",
                 "User-Agent": "SentinelGuard-UpdateDownloader"
             }
         )
 
-        hasher = hashlib.sha256()
-        received = 0
+        response = urlopen(request, timeout=self.timeout)
 
         try:
-            with urlopen(request, timeout=self.timeout) as response, \
-                    open(part_path, "wb") as out:
+            final = response.geturl()
 
-                while True:
-                    chunk = response.read(CHUNK_SIZE)
+            if not isinstance(final, str):
+                raise UpdateDownloadError("Guvenilmeyen indirme adresi.")
 
-                    if not chunk:
-                        break
-
-                    received += len(chunk)
-
-                    if received > MAX_DOWNLOAD_BYTES:
-                        raise UpdateDownloadError("Dosya cok buyuk.")
-
-                    hasher.update(chunk)
-                    out.write(chunk)
-
-                    if progress:
-                        progress(received, asset.size)
-
-        except UpdateDownloadError:
-            self._remove(part_path)
+            self._check_url(final)
+        except BaseException:
+            response.close()
             raise
 
-        except HTTPError as error:
-            self._remove(part_path)
+        return response
+
+    @staticmethod
+    def _create_new(path: Path):
+        """Yeni dosyayi O_EXCL ile olusturur; sembolik baglanti izlenmez."""
+
+        if path.is_symlink():
             raise UpdateDownloadError(
-                f"Indirme HTTP hatasi: {error.code}"
-            ) from error
-
-        except (URLError, TimeoutError, OSError) as error:
-            self._remove(part_path)
-            raise UpdateDownloadError(
-                "Guncelleme indirilemedi."
-            ) from error
-
-        if asset.size is not None and received != asset.size:
-            self._remove(part_path)
-            raise UpdateDownloadError("Dosya boyutu tutmuyor.")
-
-        if expected_hash and hasher.hexdigest() != expected_hash:
-            self._remove(part_path)
-            raise UpdateDownloadError("SHA256 dogrulamasi basarisiz.")
-
-        digest_hex = hasher.hexdigest()
-        sig_path = final_path.with_name(final_path.name + SIG_SUFFIX)
-
-        try:
-            sig_bytes = self._fetch_signature(sig_asset)
-            verify_signature(
-                sig_bytes, tag, asset.name, digest_hex, self.public_key
+                "Hedef dosya sembolik baglanti; reddedildi."
             )
-            sig_path.write_bytes(sig_bytes)
-        except SignatureError as error:
-            self._remove(part_path)
-            self._remove(sig_path)
-            raise UpdateDownloadError(
-                "Imza dogrulamasi basarisiz; kurulum yapilmadi."
-            ) from error
-        except UpdateDownloadError:
-            self._remove(part_path)
-            raise
 
-        os.replace(part_path, final_path)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
-        return final_path
+        flags = (
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
+
+        return os.fdopen(os.open(path, flags, 0o600), "wb")
+
+    def _cleanup(self, *paths: Path) -> None:
+        for path in paths:
+            self._remove(path)
 
     def _fetch_signature(self, sig_asset: ReleaseAsset) -> bytes:
 
         if sig_asset.size is not None and sig_asset.size > MAX_SIG_BYTES:
             raise SignatureError("Imza dosyasi beklenenden buyuk.")
 
-        request = Request(
-            sig_asset.download_url,
-            headers={
-                "Accept": "application/octet-stream",
-                "User-Agent": "SentinelGuard-UpdateDownloader"
-            }
-        )
-
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                data = response.read(MAX_SIG_BYTES + 1)
-        except HTTPError as error:
-            raise UpdateDownloadError(
-                f"Imza indirme HTTP hatasi: {error.code}"
-            ) from error
-        except (URLError, TimeoutError, OSError) as error:
-            raise UpdateDownloadError(
-                "Imza dosyasi indirilemedi."
-            ) from error
+        with self._open_url(sig_asset.download_url) as response:
+            data = response.read(MAX_SIG_BYTES + 1)
 
         if len(data) > MAX_SIG_BYTES:
             raise SignatureError("Imza dosyasi beklenenden buyuk.")

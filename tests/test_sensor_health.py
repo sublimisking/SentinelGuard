@@ -530,3 +530,27 @@ def test_disarm_resets_alarm_failure_state(siren_app):
     assert app._alarm_failed_logged is False
     assert app._logged_issue_codes == set()
     assert app._siren_retry_at is None
+
+
+def test_first_start_failure_still_captures_photo_then_single_alarm_started(siren_app):
+    app, fake, now = siren_app
+    app._photo_started = False
+    app._alarm_logged = False
+    app.motion_monitor.running = False
+    app.camera_capture.capture_async.reset_mock()
+    fake.raise_on_start = True
+    with pytest.raises(RuntimeError):
+        app.security_manager.handle_event("MOTION_DETECTED")
+    app._handle_delivery_failure(RuntimeError("x"))
+    assert app.camera_capture.capture_async.call_count == 1
+    assert "ALARM_FAILED" in codes(app)
+    assert "ALARM_STARTED" not in codes(app)
+    fake.raise_on_start = False
+    fake.alarm_active = True
+    fake.start_alarm = lambda: setattr(fake, "alarm_active", True)
+    fake.alarm_active = False
+    _run(app, now, 5)
+    started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
+    assert len(started) == 1
+    assert "USB" in started[0].message
+    assert app.camera_capture.capture_async.call_count == 1

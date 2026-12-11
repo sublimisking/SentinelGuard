@@ -367,7 +367,15 @@ class SentinelGuardApp:
             except Exception as error:
                 print(f"PIN kaydı serbest bırakılamadı: {error}")
 
+    def _capture_photo_once(self):
+        # Fotograf siren baslasin baslamasin ilk tetiklemede bir kez cekilir.
+        if getattr(self, "_photo_started", False):
+            return
+        self._photo_started = True
+        self._start_photo_capture()
+
     def _record_alarm_start(self, trigger=None, cause=None):
+        self._capture_photo_once()
         if getattr(self, "_alarm_logged", False):
             return
         cause = cause if cause is not None else trigger
@@ -382,7 +390,6 @@ class SentinelGuardApp:
             if cause is not None:
                 message += f": {ALARM_CAUSE_NAMES.get(cause, cause)}"
             self._log_event("ALARM_STARTED", "alarm", message)
-            self._start_photo_capture()
 
     def _on_security_event(self, event_type):
         names = {
@@ -548,6 +555,7 @@ class SentinelGuardApp:
         self.arming_after_id = None
         self.monitor_fault = False
         self._alarm_logged = False
+        self._photo_started = False
 
         self.sensor_health = {}
         self._motion_unavailable_logged = False
@@ -710,13 +718,17 @@ class SentinelGuardApp:
         try:
             attempted = self.security_manager.retry_alarm()
         except Exception as error:
-            attempted = True
             self._log_alarm_failed(error)
+            self._siren_retry_at = now + window
+            return
         if attempted:
             # Hiz siniri deneme zamanina bagli; sonuc onemsiz.
             self._siren_retry_at = now + window
+            if getattr(self.alarm_manager, "alarm_active", False):
+                self._record_alarm_start()
 
     def _start_fault_alarm(self, cause):
+        self._capture_photo_once()
         try:
             self.security_manager.start_fault_alarm(cause)
             self._record_alarm_start(cause=cause)
@@ -823,6 +835,7 @@ class SentinelGuardApp:
         self._log_event("DISARMED", "system", "Koruma PIN ile kapatıldı")
         self._unlock_pin_record()
         self._alarm_logged = False
+        self._photo_started = False
         self._alarm_failed_logged = False
         self._logged_issue_codes = set()
         self._siren_retry_at = None

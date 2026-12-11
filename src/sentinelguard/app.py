@@ -253,7 +253,10 @@ class SentinelGuardApp:
         if self.security_manager.is_armed or self.alarm_manager.alarm_active:
             return
         if self._preview and self._preview[0] == group and time.monotonic() < self._preview[1]:
-            winsound.PlaySound(None, 0)
+            try:
+                winsound.PlaySound(None, 0)
+            except RuntimeError:
+                pass
             self._preview = None
             return
         path = self.get_sound(group) or get_alarm_sound_path()

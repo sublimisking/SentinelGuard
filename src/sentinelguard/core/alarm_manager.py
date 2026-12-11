@@ -9,6 +9,8 @@ import winsound
 import comtypes
 from pycaw.pycaw import AudioUtilities
 
+from .alarm_sounds import validate_pcm_wav
+
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +86,7 @@ class AlarmManager:
         old_mute = None
         monitor_volume = False
         com_initialized = False
+        candidate_failures = []
 
         try:
             try:
@@ -126,11 +129,14 @@ class AlarmManager:
             wav_playing = False
             packaged = get_alarm_sound_path()
             candidates = [sound_path, packaged] if sound_path is not None else [packaged]
-            for candidate in candidates:
+            for index, candidate in enumerate(candidates):
                 if stop_event.is_set():
                     return
+                is_custom = sound_path is not None and index == 0
                 try:
-                    if not Path(candidate).is_file():
+                    if is_custom:
+                        validate_pcm_wav(candidate)
+                    elif not Path(candidate).is_file():
                         raise FileNotFoundError
                     winsound.PlaySound(
                         str(candidate), winsound.SND_FILENAME | winsound.SND_ASYNC
@@ -139,16 +145,16 @@ class AlarmManager:
                     wav_playing = True
                     break
                 except Exception as error:
-                    if candidate == sound_path:
+                    if is_custom:
                         message = "Özel alarm sesi çalınamadı"
-                    elif sound_path is not None:
-                        # Özel ses hatası bu deneme için zaten bildirildi.
-                        continue
                     elif isinstance(error, FileNotFoundError):
                         message = "Siren dosyası bulunamadı"
                     else:
                         message = "Siren dosyası çalınamadı"
-                    self._record_issue("ALARM_DEGRADED", message)
+                    candidate_failures.append(message)
+
+            if candidate_failures:
+                self._record_issue("ALARM_DEGRADED", ". ".join(candidate_failures))
 
             frequencies = cycle((2500, 1800))
             use_message_beep = False

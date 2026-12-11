@@ -1,4 +1,5 @@
 import threading
+import wave
 from unittest.mock import Mock, call
 
 import pytest
@@ -118,10 +119,12 @@ def test_volume_setup_failure_still_plays_wav(alarm):
     volume.SetMasterVolumeLevelScalar.side_effect = [RuntimeError(), None]
     manager.start_alarm()
     assert playing.wait(1)
+    assert not manager.stop_event.is_set()
+    assert manager.drain_issues() == [("ALARM_DEGRADED", "Siren sesi ayarlanamadı")]
     manager.stop_alarm()
     volume.SetMasterVolumeLevelScalar.assert_called_with(0.4, None)
     volume.SetMute.assert_called_with(1, None)
-    assert issue_codes(manager) == ["ALARM_DEGRADED"]
+    assert manager.drain_issues() == []
 
 
 def test_message_beep_plays_when_beep_fails(alarm):
@@ -441,24 +444,42 @@ def test_thread_start_failure_leaves_alarm_stoppable(alarm, monkeypatch):
     manager.stop_alarm()
 
 
-@pytest.mark.parametrize("packaged_fails", [False, True])
-def test_custom_failure_uses_packaged_then_beep(alarm, packaged_fails):
-    manager, _, sound, _, _, packaged, playing = alarm
+@pytest.mark.parametrize("truncated,packaged_fails", [(False, False), (False, True), (True, False)])
+def test_custom_failure_uses_packaged_then_beep(alarm, truncated, packaged_fails):
+    manager, _, sound, _, volume, packaged, playing = alarm
     custom = packaged.with_name("usb.wav")
-    custom.touch()
+    with wave.open(str(custom), "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x00\x00" * 8)
+    if truncated:
+        custom.write_bytes(custom.read_bytes()[:-2])
 
     def play(path, flags):
-        if path == str(custom) or (packaged_fails and path == str(packaged)):
+        if (not truncated and path == str(custom)) or (packaged_fails and path == str(packaged)):
             raise RuntimeError
         if path:
             playing.set()
 
     sound.PlaySound.side_effect = play
     sound.Beep.side_effect = lambda *args: playing.set()
+    monitoring = threading.Event()
+
+    def get_mute():
+        if playing.is_set():
+            monitoring.set()
+        return 0
+
+    volume.GetMute.side_effect = get_mute
     manager.start_alarm(custom)
-    assert playing.wait(2)
+    assert monitoring.wait(2)
+    assert not manager.stop_event.is_set()
+    message = "Özel alarm sesi çalınamadı"
+    if packaged_fails:
+        message += ". Siren dosyası çalınamadı"
+    assert manager.drain_issues() == [("ALARM_DEGRADED", message)]
     manager.stop_alarm()
-    assert sound.PlaySound.call_args_list[:2] == [call(str(custom), 15), call(str(packaged), 15)]
-    issues = manager.drain_issues()
-    assert issues == [("ALARM_DEGRADED", "Özel alarm sesi çalınamadı")]
+    expected_calls = [] if truncated else [call(str(custom), 15)]
+    expected_calls.extend([call(str(packaged), 15), call(None, 0)])
+    assert sound.PlaySound.call_args_list == expected_calls
+    assert manager.drain_issues() == []
     assert sound.Beep.called == packaged_fails

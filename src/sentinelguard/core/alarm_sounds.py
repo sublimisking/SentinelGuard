@@ -36,11 +36,13 @@ def duration(path):
         return wav.getnframes() / wav.getframerate()
 
 
-def _validate(path):
+def validate_pcm_wav(path):
+    if Path(path).stat().st_size > MAX_BYTES:
+        raise ValueError("Ses dosyası en çok 10 MB olabilir.")
     try:
         with wave.open(str(path), "rb") as wav:
             frames = wav.getnframes()
-            if wav.getcomptype() != "NONE" or not frames:
+            if wav.getcomptype() != "NONE" or frames <= 0 or wav.getframerate() <= 0:
                 raise wave.Error()
             if frames > 300 * wav.getframerate():
                 raise ValueError("Ses dosyası en çok 5 dakika olabilir.")
@@ -76,7 +78,7 @@ def set_sound(settings_path, group, source):
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as file:
                 staged = Path(file.name)
                 file.write(data)
-            _validate(staged)
+            validate_pcm_wav(staged)
             if sounds.get(group) == dest.name:
                 staged.replace(dest)
                 return

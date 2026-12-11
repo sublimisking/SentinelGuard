@@ -93,3 +93,17 @@ def test_preview_is_one_shot_toggle_only_while_idle(tmp_path, monkeypatch, armed
         play.assert_called_once_with(str(path), flags.SND_ASYNC | flags.SND_FILENAME | flags.SND_NODEFAULT)
         app.preview_sound("usb")
         play.assert_called_with(None, 0)
+
+
+def test_preview_stop_ignores_runtime_error(monkeypatch):
+    app = app_module.SentinelGuardApp.__new__(app_module.SentinelGuardApp)
+    app.security_manager = Mock(is_armed=False)
+    app.alarm_manager = Mock(alarm_active=False)
+    app._preview = ("usb", float("inf"))
+    play = Mock(side_effect=RuntimeError)
+    monkeypatch.setattr(app_module.winsound, "PlaySound", play)
+
+    app.preview_sound("usb")
+
+    play.assert_called_once_with(None, 0)
+    assert app._preview is None

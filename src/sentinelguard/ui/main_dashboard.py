@@ -1,5 +1,6 @@
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, SUCCESS, LAYER_1, font, button_style,
 )
@@ -49,7 +50,7 @@ class MainDashboard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             header,
-            text="WINDOWS SECURITY",
+            text=t("dashboard.tagline"),
             font=font(11),
             text_color=MUTED
         ).pack(side="right")
@@ -74,7 +75,7 @@ class MainDashboard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             panel,
-            text="Güvenlik Merkezi",
+            text=t("dashboard.heading"),
             font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(22, 8))
@@ -84,7 +85,7 @@ class MainDashboard(ctk.CTkFrame):
         # ======================================
 
         self.status_var = ctk.StringVar(
-            value="Koruma kapalı."
+            value=t("status.disabled")
         )
 
         ctk.CTkLabel(
@@ -109,9 +110,9 @@ class MainDashboard(ctk.CTkFrame):
         )
 
         sensors = (
-            ("Güç", "Güç izleme"),
-            ("USB", "USB izleme"),
-            ("Giriş", "Giriş izleme")
+            (t("sensor.power"), t("dashboard.monitor.power")),
+            (t("sensor.usb"), t("dashboard.monitor.usb")),
+            (t("sensor.input"), t("dashboard.monitor.input"))
         )
 
         for icon_text, name in sensors:
@@ -151,7 +152,7 @@ class MainDashboard(ctk.CTkFrame):
 
         self.arm_button = ctk.CTkButton(
             panel,
-            text="Korumayı Etkinleştir",
+            text=t("dashboard.arm"),
             width=360,
             height=46,
                         **button_style("primary"),
@@ -172,7 +173,7 @@ class MainDashboard(ctk.CTkFrame):
 
             self.audio_button = ctk.CTkButton(
                 panel,
-                text="Ses Ayarları",
+                text=t("dashboard.audio"),
                 width=360,
                 height=42,
                 **button_style(),
@@ -189,7 +190,7 @@ class MainDashboard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             self,
-            text="SentinelGuard  •  Cihaz güvenliği",
+            text=t("dashboard.footer"),
             text_color=MUTED,
             font=font(12)
         ).pack(pady=(12, 10))

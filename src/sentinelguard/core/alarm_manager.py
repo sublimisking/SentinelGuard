@@ -10,6 +10,7 @@ import comtypes
 from pycaw.pycaw import AudioUtilities
 
 from .alarm_sounds import validate_pcm_wav
+from .i18n import t_stored
 
 
 logger = logging.getLogger(__name__)
@@ -93,14 +94,14 @@ class AlarmManager:
                 comtypes.CoInitialize()
                 com_initialized = True
             except Exception:
-                self._record_issue("ALARM_DEGRADED", "Ses sistemi başlatılamadı")
+                self._record_issue("ALARM_DEGRADED", t_stored("event.audio_init_failed"))
 
             if com_initialized and not stop_event.is_set():
                 try:
                     self.audio_manager.switch_to_selected_speaker()
                 except Exception:
                     self._record_issue(
-                        "ALARM_DEGRADED", "Seçilen hoparlöre geçilemedi"
+                        "ALARM_DEGRADED", t_stored("event.speaker_switch_failed")
                     )
                 else:
                     # Windows'un yeni varsayılan ses çıkışına geçmesini bekle.
@@ -121,7 +122,7 @@ class AlarmManager:
                     volume.SetMasterVolumeLevelScalar(1.0, None)
                     monitor_volume = True
                 except Exception:
-                    self._record_issue("ALARM_DEGRADED", "Siren sesi ayarlanamadı")
+                    self._record_issue("ALARM_DEGRADED", t_stored("event.volume_set_failed"))
 
             if stop_event.is_set():
                 return
@@ -146,11 +147,11 @@ class AlarmManager:
                     break
                 except Exception as error:
                     if is_custom:
-                        message = "Özel alarm sesi çalınamadı"
+                        message = t_stored("event.custom_sound_failed")
                     elif isinstance(error, FileNotFoundError):
-                        message = "Siren dosyası bulunamadı"
+                        message = t_stored("event.siren_file_missing")
                     else:
-                        message = "Siren dosyası çalınamadı"
+                        message = t_stored("event.siren_file_failed")
                     candidate_failures.append(message)
 
             if candidate_failures:
@@ -168,7 +169,7 @@ class AlarmManager:
                         winsound.Beep(next(frequencies), 300)
                         beep_played = True
                     except Exception:
-                        self._record_issue("ALARM_DEGRADED", "Yedek bip çalınamadı")
+                        self._record_issue("ALARM_DEGRADED", t_stored("event.beep_failed"))
                         use_message_beep = True
                         continue
                     if stop_event.wait(0.05):
@@ -179,7 +180,7 @@ class AlarmManager:
                         beep_played = True
                     except Exception:
                         code = "ALARM_DEGRADED" if beep_played else "ALARM_FAILED"
-                        self._record_issue(code, "Sistem uyarı sesi çalınamadı")
+                        self._record_issue(code, t_stored("event.system_beep_failed"))
                         break
                     if stop_event.wait(0.3):
                         break
@@ -192,7 +193,7 @@ class AlarmManager:
                             volume.SetMasterVolumeLevelScalar(1.0, None)
                     except Exception:
                         self._record_issue(
-                            "ALARM_DEGRADED", "Siren sesi izlenemedi"
+                            "ALARM_DEGRADED", t_stored("event.volume_monitor_failed")
                         )
                         monitor_volume = False
 
@@ -203,31 +204,31 @@ class AlarmManager:
             if restore_audio:
                 # Son durma kontrolunden sonra gec baslayan donguyu de durdur.
                 self._restore(
-                    winsound.PlaySound, "Siren durdurulamadı", None, 0
+                    winsound.PlaySound, t_stored("event.siren_stop_failed"), None, 0
                 )
                 if old_volume is not None:
                     self._restore(
                         volume.SetMasterVolumeLevelScalar,
-                        "Ses seviyesi geri yüklenemedi",
+                        t_stored("event.volume_restore_failed"),
                         old_volume,
                         None,
                     )
                 if old_mute is not None:
                     self._restore(
                         volume.SetMute,
-                        "Sessiz mod geri yüklenemedi",
+                        t_stored("event.mute_restore_failed"),
                         old_mute,
                         None,
                     )
                 if com_initialized:
                     self._restore(
                         self.audio_manager.restore_previous_output,
-                        "Ses çıkışı geri yüklenemedi",
+                        t_stored("event.output_restore_failed"),
                     )
             else:
                 # winsound tek kanal kullanir. Kanali durdurmak yeni sireni keser.
                 self._record_issue(
-                    "ALARM_RESTORE_FAILED", "Ses ayarları geri yüklenemedi"
+                    "ALARM_RESTORE_FAILED", t_stored("event.audio_restore_failed")
                 )
 
             with self._lock:
@@ -236,7 +237,7 @@ class AlarmManager:
 
             if com_initialized:
                 volume = None
-                self._restore(comtypes.CoUninitialize, "Ses sistemi kapatılamadı")
+                self._restore(comtypes.CoUninitialize, t_stored("event.audio_uninit_failed"))
 
             logger.info("Alarm işlemi tamamlandı")
 
@@ -253,8 +254,8 @@ class AlarmManager:
                 if thread is self.alarm_thread and thread.is_alive():
                     self.alarm_thread = None
                     self.alarm_active = False
-                    self._record_issue("ALARM_DEGRADED", "Siren zamanında durmadı")
-                    self._restore(winsound.PlaySound, "Siren durdurulamadı", None, 0)
+                    self._record_issue("ALARM_DEGRADED", t_stored("event.siren_stop_timeout"))
+                    self._restore(winsound.PlaySound, t_stored("event.siren_stop_failed"), None, 0)
                     return
 
         logger.info("Alarm durdurma isteği işlendi")

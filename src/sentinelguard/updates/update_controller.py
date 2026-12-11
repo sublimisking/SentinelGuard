@@ -8,6 +8,7 @@ import queue
 import threading
 from collections.abc import Callable
 
+from sentinelguard.core.i18n import t
 from sentinelguard.updates.update_checker import (
     ReleaseInfo,
     UpdateCheckError,
@@ -94,13 +95,13 @@ class UpdateController:
             return
 
         self.busy = True
-        self._on_status("Güncellemeler kontrol ediliyor...")
+        self._on_status(t("update.checking"))
 
         def work():
             try:
                 self._queue.put(("checked", self.version_manager.find_update()))
             except UpdateCheckError as error:
-                self._queue.put(("error", f"Kontrol başarısız: {error}"))
+                self._queue.put(("error", t("update.check_failed", error=error)))
 
         self._start_thread(work)
         self._schedule_poll()
@@ -118,16 +119,13 @@ class UpdateController:
         asset = select_installer(self.release)
 
         if asset is None:
-            self._on_status("Bu sürümde Windows kurulum dosyası yok.")
+            self._on_status(t("update.no_installer"))
             return
 
         sig_asset = select_signature(self.release, asset)
 
         if sig_asset is None:
-            self._on_status(
-                "Bu sürümde imza dosyası (.sig) yok; "
-                "güvenlik nedeniyle kurulum yapılmadı."
-            )
+            self._on_status(t("update.no_signature"))
             return
 
         tag = self.release.tag
@@ -135,7 +133,7 @@ class UpdateController:
         self._can_launch = can_launch
         self._shutdown = shutdown
         self.busy = True
-        self._on_status("Güncelleme indiriliyor...")
+        self._on_status(t("update.downloading"))
 
         def progress(received, total):
             self._queue.put(("progress", received, total))
@@ -150,7 +148,7 @@ class UpdateController:
                 )
                 self._queue.put(("downloaded", path))
             except UpdateDownloadError as error:
-                self._queue.put(("error", f"İndirme başarısız: {error}"))
+                self._queue.put(("error", t("update.download_failed", error=error)))
 
         self._start_thread(work)
         self._schedule_poll()
@@ -182,7 +180,7 @@ class UpdateController:
             received, total = message[1], message[2]
             if total:
                 percent = min(100, received * 100 // total)
-                self._on_status(f"Güncelleme indiriliyor... %{percent}")
+                self._on_status(t("update.downloading_percent", percent=percent))
             return
 
         self.busy = False
@@ -193,9 +191,9 @@ class UpdateController:
         elif kind == "checked":
             self.release = message[1]
             if self.release is None:
-                self._on_status("SentinelGuard güncel.")
+                self._on_status(t("update.up_to_date"))
             else:
-                self._on_status(f"Yeni sürüm var: {self.release.tag}")
+                self._on_status(t("update.new_version", tag=self.release.tag))
             self._on_available(self.release)
 
         elif kind == "downloaded":
@@ -204,13 +202,11 @@ class UpdateController:
     def _launch(self, path) -> None:
         # Indirme surerken koruma acilmis olabilir; tekrar bak.
         if not self._can_launch():
-            self._on_status(
-                "Koruma açık. Kurulum için korumayı kapatıp tekrar deneyin."
-            )
+            self._on_status(t("update.armed_block"))
             return
 
         try:
-            self._on_status("Kurulum başlatılıyor...")
+            self._on_status(t("update.launching"))
             self.installer.launch(path, self._shutdown, tag=self._tag)
         except UpdateInstallError as error:
-            self._on_status(f"Kurulum başarısız: {error}")
+            self._on_status(t("update.install_failed", error=error))

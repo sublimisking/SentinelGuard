@@ -9,6 +9,7 @@ from tkinter import messagebox
 
 from sentinelguard.app import SecurityEventRouter, SentinelGuardApp
 from sentinelguard.core.audio_manager import AudioManager
+from sentinelguard.core.i18n import t
 from sentinelguard.core.pin_manager import PinManager, PinStorageError
 from sentinelguard.ui.audio_settings_window import AudioSettingsWindow
 from sentinelguard.ui.pin_setup_window import PinSetupWindow
@@ -53,7 +54,7 @@ def main():
 
     loading = ctk.CTkLabel(
         root,
-        text="SentinelGuard\nGüvenlik sistemi hazırlanıyor...",
+        text="SentinelGuard\n" + t("main.loading"),
         font=ctk.CTkFont(size=23, weight="bold"),
         text_color="#F8FAFC",
     )
@@ -80,7 +81,7 @@ def main():
         )
 
     except (PinStorageError, OSError, RuntimeError, ValueError) as error:
-        messagebox.showerror("SentinelGuard Hatası", str(error), parent=root)
+        messagebox.showerror(t("main.error_title"), str(error), parent=root)
         root.destroy()
         return
 

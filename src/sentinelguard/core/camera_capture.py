@@ -16,6 +16,7 @@ import threading
 import time
 
 from sentinelguard.core import settings_store
+from sentinelguard.core.i18n import t, t_stored
 
 MAX_PHOTOS = 5
 CAPTURE_ATTEMPTS = 3
@@ -23,10 +24,9 @@ RETRY_DELAY_SECONDS = 2.0
 WARMUP_FRAMES = 8
 JPEG_QUALITY = 85
 
-PRIVACY_HINT = (
-    "Kamera açılamadı. Windows Ayarlar > Gizlilik > Kamera bölümünde "
-    "masaüstü uygulamalarına izin verildiğini kontrol edin."
-)
+def _privacy_hint() -> str:
+    # Hata metni olay gecmisine yazilir: Turkce saklanir, gosterirken cevrilir.
+    return t_stored("event.camera_privacy_hint")
 
 
 def _local_base() -> Path:
@@ -119,7 +119,7 @@ def open_camera(cv2):
             return camera
         if camera is not None:
             camera.release()
-    raise RuntimeError(PRIVACY_HINT)
+    raise RuntimeError(_privacy_hint())
 
 
 class CameraCapture:
@@ -166,12 +166,12 @@ class CameraCapture:
 
     def capture_with_retries(self) -> Path:
         """Birkac kez dener; basarisizsa RuntimeError firlatir."""
-        last_error = PRIVACY_HINT
+        last_error = _privacy_hint()
         for attempt in range(self.attempts):
             try:
                 return self.capture_once()
             except Exception as error:
-                last_error = str(error) or PRIVACY_HINT
+                last_error = str(error) or _privacy_hint()
                 print(f"Kamera denemesi {attempt + 1} başarısız: {last_error}")
                 if attempt < self.attempts - 1:
                     time.sleep(self.retry_delay)
@@ -191,7 +191,7 @@ class CameraCapture:
             if frame is None:
                 ok, frame = camera.read()
                 if not ok or frame is None:
-                    raise RuntimeError("Kameradan görüntü alınamadı.")
+                    raise RuntimeError(t_stored("event.camera_read_failed"))
         finally:
             camera.release()
 
@@ -207,7 +207,7 @@ class CameraCapture:
             str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
         )
         if not ok or not path.is_file():
-            raise RuntimeError("Fotoğraf diske yazılamadı.")
+            raise RuntimeError(t_stored("event.photo_write_failed"))
 
         self.prune()
         return path
@@ -234,7 +234,7 @@ class CameraCapture:
         except OSError:
             inside = False
         if not inside:
-            raise ValueError("Yalnızca alarm fotoğrafları silinebilir.")
+            raise ValueError(t("error.photo_only"))
 
         try:
             target.unlink()
@@ -264,7 +264,7 @@ class CameraCapture:
                 path = self.capture_with_retries()
             result = (path, None)
         except Exception as error:
-            result = (None, str(error) or PRIVACY_HINT)
+            result = (None, str(error) or _privacy_hint())
         try:
             on_done(*result)
         except Exception as error:

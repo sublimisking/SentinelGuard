@@ -6,6 +6,7 @@ from pycaw.pycaw import AudioUtilities
 from pycaw.constants import EDataFlow, DEVICE_STATE, ERole
 
 from sentinelguard.core import settings_store
+from sentinelguard.core.i18n import t
 from sentinelguard.core.settings_store import default_settings_path
 
 
@@ -81,7 +82,7 @@ class AudioManager:
         devices = self.get_audio_outputs()
 
         if not any(device.id == device_id for device in devices):
-            raise ValueError("Secilen ses cihazi bulunamadi.")
+            raise ValueError(t("audio.device_not_found"))
 
         def change(settings):
             if not isinstance(settings.get("audio"), dict):

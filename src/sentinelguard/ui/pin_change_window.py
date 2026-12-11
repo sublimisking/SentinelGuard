@@ -1,6 +1,7 @@
 """Mevcut PIN dogrulanarak yeni PIN belirlenen ayarlar penceresi."""
 import customtkinter as ctk
 
+from sentinelguard.core.i18n import t
 from sentinelguard.ui.theme import entry as pin_field
 from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
@@ -16,7 +17,7 @@ class PinChangeWindow(ctk.CTkToplevel):
         self._busy = False
         self._activate_id = None
         self.withdraw()
-        self.title("SentinelGuard | PIN Değiştir")
+        self.title(t("pin_change.title"))
         self.configure(fg_color=LAYER_1)
         self.resizable(False, False)
         self.transient(parent)
@@ -26,21 +27,21 @@ class PinChangeWindow(ctk.CTkToplevel):
         panel = ctk.CTkFrame(self, fg_color=CARD, corner_radius=10,
                             border_width=1, border_color=BORDER)
         panel.pack(fill="both", expand=True, padx=24, pady=24)
-        ctk.CTkLabel(panel, text="PIN Değiştir", text_color=TEXT,
+        ctk.CTkLabel(panel, text=t("pin_change.heading"), text_color=TEXT,
                      font=font(23, "semibold")).pack(pady=(24, 8))
-        ctk.CTkLabel(panel, text="Yeni PIN 6-12 haneli ve yalnızca rakamlardan oluşmalı.",
+        ctk.CTkLabel(panel, text=t("pin_change.hint"),
                      text_color=MUTED, wraplength=380).pack(pady=(0, 14))
-        self.old_entry = self._entry(panel, "Mevcut PIN")
-        self.new_entry = self._entry(panel, "Yeni PIN")
-        self.confirm_entry = self._entry(panel, "Yeni PIN (tekrar)")
+        self.old_entry = self._entry(panel, t("pin_change.old"))
+        self.new_entry = self._entry(panel, t("pin.new"))
+        self.confirm_entry = self._entry(panel, t("pin_change.confirm"))
         self.feedback = ctk.CTkLabel(panel, text="", text_color=DANGER,
                                      wraplength=370)
         self.feedback.pack(padx=20, pady=10)
         self.save_button = ctk.CTkButton(
-            panel, text="PIN'i Değiştir", height=42, width=350,
+            panel, text=t("pin_change.submit"), height=42, width=350,
             **button_style("primary"), command=self.submit)
         self.save_button.pack(pady=(0, 10))
-        ctk.CTkButton(panel, text="İptal", height=36, width=350,
+        ctk.CTkButton(panel, text=t("common.cancel"), height=36, width=350,
                      **button_style(),
                      command=self.destroy).pack(pady=(0, 16))
         self.confirm_entry.bind("<Return>", lambda event: self.submit())
@@ -55,7 +56,7 @@ class PinChangeWindow(ctk.CTkToplevel):
         entry = pin_field(row, width=270, height=40, show="*")
         entry.pack(side="left", padx=(0, 8))
         show_button = ctk.CTkButton(
-            row, text="Göster", width=72, height=40,
+            row, text=t("common.show"), width=72, height=40,
             **button_style(),
             command=lambda: self._toggle_visibility(entry, show_button),
         )
@@ -65,7 +66,7 @@ class PinChangeWindow(ctk.CTkToplevel):
     def _toggle_visibility(self, entry, button):
         visible = bool(entry.cget("show"))
         entry.configure(show="" if visible else "*")
-        button.configure(text="Gizle" if visible else "Göster")
+        button.configure(text=t("common.hide") if visible else t("common.show"))
 
     def _activate(self):
         self._activate_id = None
@@ -79,7 +80,7 @@ class PinChangeWindow(ctk.CTkToplevel):
         old_pin = self.old_entry.get()
         new_pin = self.new_entry.get()
         if new_pin != self.confirm_entry.get():
-            self.feedback.configure(text="Yeni PIN'ler eşleşmiyor.")
+            self.feedback.configure(text=t("pin_change.mismatch"))
             return
         self._busy = True
         self.save_button.configure(state="disabled")
@@ -91,7 +92,7 @@ class PinChangeWindow(ctk.CTkToplevel):
             if changed:
                 self.destroy()
                 return
-            self.feedback.configure(text="Mevcut PIN yanlış.")
+            self.feedback.configure(text=t("pin_change.wrong_current"))
             self.old_entry.delete(0, "end")
             self.old_entry.focus_set()
         finally:

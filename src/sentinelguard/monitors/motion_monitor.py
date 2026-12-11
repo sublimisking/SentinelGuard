@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 import time
 
+from sentinelguard.core.i18n import t_stored
 from sentinelguard.monitors.motion_detector import MotionDetector
 
 READ_FAIL_SECONDS = 3.0
@@ -157,13 +158,16 @@ class MotionMonitor:
                 self._ready = detector.is_ready
                 if moved:
                     self.last_trigger_info = (
-                        f"değişim %{detector.last_ratio * 100:.0f}"
+                        t_stored("event.change", percent=f"{detector.last_ratio * 100:.0f}")
                     )
                     self._motion_flag.set()
                 if detector.obstructed and not self._obstruct_flag.is_set():
                     self.last_trigger_info = (
-                        f"kontrast {detector.last_std:.0f}, "
-                        f"parlaklık {detector.last_mean:.0f}"
+                        t_stored(
+                            "event.contrast",
+                            contrast=f"{detector.last_std:.0f}",
+                            brightness=f"{detector.last_mean:.0f}",
+                        )
                     )
                     self._obstruct_flag.set()
         except Exception as error:

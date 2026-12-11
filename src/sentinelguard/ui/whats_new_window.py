@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BORDER, CARD, MUTED, TEXT, center_window, LAYER_1, font, button_style,
 )
@@ -10,6 +11,7 @@ from sentinelguard.ui.theme import (
 class WhatsNewWindow(ctk.CTkToplevel):
     def __init__(self, parent, version, items):
         super().__init__(parent)
+        apply_window_icon(self)
         self.title("SentinelGuard | Yenilikler")
         self.configure(fg_color=LAYER_1)
         self.resizable(False, False)

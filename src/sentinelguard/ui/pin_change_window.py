@@ -2,6 +2,7 @@
 import customtkinter as ctk
 
 from sentinelguard.ui.theme import entry as pin_field
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     CARD, BORDER, TEXT, MUTED, DANGER, center_window, LAYER_1, font, button_style,
 )
@@ -10,6 +11,7 @@ from sentinelguard.ui.theme import (
 class PinChangeWindow(ctk.CTkToplevel):
     def __init__(self, parent, on_change):
         super().__init__(parent)
+        apply_window_icon(self)
         self.on_change = on_change
         self._busy = False
         self._activate_id = None

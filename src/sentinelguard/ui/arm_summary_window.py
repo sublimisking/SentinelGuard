@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 
+from sentinelguard.ui.theme import apply_window_icon
 from sentinelguard.ui.theme import (
     BORDER, CARD, LAYER_1, MUTED, TEXT, button_style, font,
 )
@@ -14,6 +15,7 @@ SUMMARY_TIMEOUT_SECONDS = 10
 class ArmSummaryWindow(ctk.CTkToplevel):
     def __init__(self, parent, rows, on_done):
         super().__init__(parent)
+        apply_window_icon(self)
         self.title("SentinelGuard | Sensör özeti")
         self.configure(fg_color=LAYER_1)
         self.transient(parent)

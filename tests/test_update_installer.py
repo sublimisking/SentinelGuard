@@ -297,3 +297,29 @@ def test_locked_handle_reports_final_path(tmp_path):
     handle.close()
 
     assert str(real).lower() == str(exe.resolve()).lower()
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt", reason="Windows kilit testi"
+)
+@pytest.mark.parametrize("fn", ["GetFinalPathNameByHandle", "CreateFile"])
+def test_win32_error_becomes_install_error(monkeypatch, tmp_path, fn):
+    import pywintypes
+    import win32file
+
+    monkeypatch.setattr(inst_module, "_IS_WINDOWS", True)
+
+    def boom(*args, **kwargs):
+        raise pywintypes.error(5, fn, "Access is denied.")
+
+    monkeypatch.setattr(win32file, fn, boom)
+    exe = make_exe(tmp_path)
+    popen = Recorder()
+    closed = []
+
+    with pytest.raises(UpdateInstallError):
+        UpdateInstaller(tmp_path, popen).launch(
+            exe, lambda: closed.append(True)
+        )
+
+    assert popen.calls == [] and closed == []

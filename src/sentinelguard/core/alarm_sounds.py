@@ -90,25 +90,36 @@ def set_sound(settings_path, group, source):
             else:
                 current.pop(group, None)
 
-        backup = None
+        backup = dest.with_name(dest.name + ".undo")
+        had_backup = False
         if staged:
-            if dest.exists():
-                backup = dest.with_name(dest.name + ".undo")
-                shutil.copy2(dest, backup)
-            staged.replace(dest)
+            try:
+                if dest.exists():
+                    had_backup = True
+                    shutil.copy2(dest, backup)
+                staged.replace(dest)
+            except Exception:
+                # Erken hata: orijinal WAV yerinde, kismi yedek temizlenir.
+                if had_backup:
+                    backup.unlink(missing_ok=True)
+                raise
         try:
             settings_store.update(settings_path, change)
         except Exception:
             if staged:
-                if backup is not None:
+                if had_backup:
+                    # Geri yukleme basarisiz olursa .undo korunur ve hata yukselir.
                     backup.replace(dest)
-                    backup = None
                 else:
                     dest.unlink(missing_ok=True)
-            raise
-        finally:
-            if backup is not None:
+            if had_backup:
                 backup.unlink(missing_ok=True)
+            raise
+        if had_backup:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                pass
         if source is None:
             dest.unlink(missing_ok=True)
     finally:

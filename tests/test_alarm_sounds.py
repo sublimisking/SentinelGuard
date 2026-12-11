@@ -107,3 +107,79 @@ def test_preview_stop_ignores_runtime_error(monkeypatch):
 
     play.assert_called_once_with(None, 0)
     assert app._preview is None
+
+
+def _setup_existing(tmp_path):
+    # Ayarda kayitli olmayan ama diskte duran eski WAV (yedekleme yolu)
+    settings = tmp_path / "settings.json"
+    new = tmp_path / "new.wav"
+    write_wav(new, 16000)
+    dest = tmp_path / "sounds" / "usb.wav"
+    dest.parent.mkdir()
+    write_wav(dest, 8000)
+    return settings, new, dest, dest.read_bytes()
+
+
+def test_undo_removed_after_success(tmp_path):
+    settings, new, dest, _ = _setup_existing(tmp_path)
+    sounds.set_sound(settings, "usb", new)
+    assert dest.read_bytes() == new.read_bytes()
+    assert not dest.with_name("usb.wav.undo").exists()
+
+
+def test_settings_failure_restores_and_removes_undo(tmp_path, monkeypatch):
+    settings, new, dest, original = _setup_existing(tmp_path)
+    monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
+    with pytest.raises(OSError):
+        sounds.set_sound(settings, "usb", new)
+    assert dest.read_bytes() == original
+    assert not dest.with_name("usb.wav.undo").exists()
+
+
+def test_restore_failure_keeps_undo_and_raises(tmp_path, monkeypatch):
+    from pathlib import Path
+    settings, new, dest, original = _setup_existing(tmp_path)
+    undo = dest.with_name("usb.wav.undo")
+    monkeypatch.setattr(sounds.settings_store, "update", Mock(side_effect=OSError("disk")))
+    real_replace = Path.replace
+
+    def replace(self, target):
+        if self.name.endswith(".undo"):
+            raise PermissionError("kilitli")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(PermissionError):
+        sounds.set_sound(settings, "usb", new)
+    assert undo.read_bytes() == original
+
+
+def test_early_backup_failure_cleans_partial_undo(tmp_path, monkeypatch):
+    settings, new, dest, original = _setup_existing(tmp_path)
+
+    def copy(src, dst, *args, **kwargs):
+        open(dst, "wb").write(b"partial")
+        raise OSError("disk dolu")
+
+    monkeypatch.setattr(sounds.shutil, "copy2", copy)
+    with pytest.raises(OSError):
+        sounds.set_sound(settings, "usb", new)
+    assert dest.read_bytes() == original
+    assert not dest.with_name("usb.wav.undo").exists()
+
+
+def test_early_placement_failure_cleans_undo(tmp_path, monkeypatch):
+    from pathlib import Path
+    settings, new, dest, original = _setup_existing(tmp_path)
+    real_replace = Path.replace
+
+    def replace(self, target):
+        if Path(target) == dest:
+            raise PermissionError("kilitli")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(PermissionError):
+        sounds.set_sound(settings, "usb", new)
+    assert dest.read_bytes() == original
+    assert not dest.with_name("usb.wav.undo").exists()

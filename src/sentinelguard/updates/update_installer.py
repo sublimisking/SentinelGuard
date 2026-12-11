@@ -159,6 +159,7 @@ class UpdateInstaller:
 
         try:
             import msvcrt
+            import pywintypes
             import win32file
         except ImportError as error:
             raise UpdateInstallError(
@@ -166,18 +167,29 @@ class UpdateInstaller:
                 "guvenlik nedeniyle kurulum baslatilmadi."
             ) from error
 
-        handle = win32file.CreateFile(
-            str(path),
-            win32file.GENERIC_READ,
-            win32file.FILE_SHARE_READ,
-            None,
-            win32file.OPEN_EXISTING,
-            0,
-            None
-        )
+        try:
+            handle = win32file.CreateFile(
+                str(path),
+                win32file.GENERIC_READ,
+                win32file.FILE_SHARE_READ,
+                None,
+                win32file.OPEN_EXISTING,
+                0,
+                None
+            )
+        except pywintypes.error as error:
+            raise UpdateInstallError(
+                "Kurulum dosyasi kilitlenemedi."
+            ) from error
 
         try:
             final = win32file.GetFinalPathNameByHandle(handle, 0)
+        except pywintypes.error as error:
+            handle.Close()
+            raise UpdateInstallError(
+                "Kurulum dosyasinin gercek yolu dogrulanamadi; "
+                "kurulum baslatilmadi."
+            ) from error
         except BaseException:
             handle.Close()
             raise

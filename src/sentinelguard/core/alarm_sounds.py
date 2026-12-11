@@ -83,7 +83,7 @@ def cleanup_orphans(settings_path):
             if candidate.exists() and _is_link(candidate):
                 logger.warning("Ses klasoru baglanti iceriyor, temizlik atlandi: %s", candidate)
                 return
-        referenced = {v for v in sounds.values() if isinstance(v, str)}
+        referenced = {os.path.normcase(v) for v in sounds.values() if isinstance(v, str)}
         try:
             entries = list(os.scandir(absolute))
         except OSError:
@@ -93,7 +93,7 @@ def cleanup_orphans(settings_path):
             try:
                 if (
                     (_UNIQUE.match(entry.name) or _LEGACY.match(entry.name))
-                    and entry.name not in referenced
+                    and os.path.normcase(entry.name) not in referenced
                     and entry.is_file(follow_symlinks=False)
                     and now - entry.stat(follow_symlinks=False).st_mtime >= ORPHAN_MIN_AGE_SECONDS
                 ):
@@ -124,6 +124,18 @@ def validate_pcm_wav(path):
         raise ValueError("Geçerli, sıkıştırılmamış bir PCM WAV dosyası seçin.") from error
 
 
+def _mark_orphaned(folder, old, keep):
+    """Sahipsiz kalan eski dosyanin zaman damgasini simdiye ceker (yas bu andan sayilir)."""
+    if old is None or (keep is not None and os.path.normcase(old) == os.path.normcase(keep)):
+        return
+    path = folder / old
+    try:
+        if not path.is_symlink() and path.is_file():
+            os.utime(path, None)
+    except OSError as error:
+        logger.warning("Sahipsizlik zamani yazilamadi: %s (%s)", old, error)
+
+
 def set_sound(settings_path, group, source):
     if group not in GROUPS:
         raise ValueError("Bilinmeyen alarm grubu.")
@@ -139,11 +151,14 @@ def set_sound(settings_path, group, source):
             current = settings.get("alarm_sounds")
             if not isinstance(current, dict):
                 current = settings["alarm_sounds"] = {}
+            old = current.get(group)
+            previous.append(old if _owned_name(group, old) else None)
             if new_name is not None:
                 current[group] = new_name
             else:
                 current.pop(group, None)
 
+        previous = []
         try:
             settings_store.update(settings_path, change)
         except BaseException:
@@ -155,6 +170,7 @@ def set_sound(settings_path, group, source):
                     logger.warning("Yeni ses silinemedi: %s (%s)", new_name, error)
             raise
         # Eski dosya hemen silinmez; sahipsiz kalir, acilis temizligi yasi dolunca siler.
+        _mark_orphaned(folder, previous[-1] if previous else None, new_name)
 
 
 def _store_copy(folder, group, source):

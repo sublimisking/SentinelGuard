@@ -300,3 +300,44 @@ def test_startup_cleanup_exception_does_not_crash(monkeypatch, tmp_path):
     app.audio_manager = Mock(settings_path=tmp_path / "settings.json")
     monkeypatch.setattr(sounds, "cleanup_orphans", Mock(side_effect=RuntimeError("boom")))
     app._cleanup_orphan_sounds()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Harf duyarsiz dosya sistemi (Windows)")
+def test_cleanup_is_case_insensitive_for_referenced_name(tmp_path):
+    settings = tmp_path / "settings.json"
+    folder = tmp_path / "sounds"
+    folder.mkdir()
+    legacy = folder / "usb.wav"
+    unique = folder / ("pin-" + "a" * 32 + ".wav")
+    for path in (legacy, unique):
+        path.write_bytes(b"x")
+        _age(path)
+    settings.write_text(json.dumps({"alarm_sounds": {"usb": "USB.wav", "pin": "PIN-" + "A" * 32 + ".WAV"}}))
+    sounds.cleanup_orphans(settings)
+    assert legacy.exists() and unique.exists()
+
+
+def test_orphaned_file_age_counts_from_orphaning_time(tmp_path):
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    old = sounds.selected_path(settings, "usb")
+    _age(old, 86400)
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    assert time.time() - old.stat().st_mtime < 60
+    sounds.cleanup_orphans(settings)
+    assert old.exists()
+    # varsayilana donus da ayni
+    new = sounds.selected_path(settings, "usb")
+    _age(new, 86400)
+    sounds.set_sound(settings, "usb", None)
+    assert time.time() - new.stat().st_mtime < 60
+    sounds.cleanup_orphans(settings)
+    assert new.exists()
+
+
+def test_utime_failure_is_swallowed(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "a.wav", 8000))
+    monkeypatch.setattr(sounds.os, "utime", Mock(side_effect=PermissionError("kilitli")))
+    sounds.set_sound(settings, "usb", _new_wav(tmp_path, "b.wav", 16000))
+    assert sounds.selected_path(settings, "usb") is not None

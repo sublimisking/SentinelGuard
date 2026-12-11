@@ -32,3 +32,5 @@ Download the latest `SentinelGuard-vX.Y.Z-Setup.exe` from the [Releases](https:/
 
 ## Important
 SentinelGuard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
+
+See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for what SentinelGuard does and does not protect against.

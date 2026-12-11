@@ -18,7 +18,7 @@ class FakeAlarmManager:
 def test_alarm_when_armed():
     # 1. hazirlik
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     # 2. Koruma modunu ac
 
@@ -35,7 +35,7 @@ def test_alarm_when_armed():
 def test_event_is_rejected_when_not_armed():
     # 1. hazirlik
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     # 2. Sahte bir sarj kesintisi bildir
     result = security.handle_event("POWER_DISCONNECTED")
@@ -48,7 +48,7 @@ def test_event_is_rejected_when_not_armed():
 def test_alarm_stops_when_disarmed():
     # 1. hazirlik
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     # 2. Koruma modunu ac
     security.arm()
@@ -74,7 +74,7 @@ def test_alarm_stops_when_disarmed():
 def test_invalid_event_is_rejected():
     # 1. hazirlik
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     # 2. Koruma modunu ac
     security.arm()
@@ -90,7 +90,7 @@ def test_invalid_event_is_rejected():
 def test_events_while_siren_active_do_not_restart_alarm():
 
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     security.arm()
 
@@ -107,7 +107,7 @@ def test_disarm_stops_alarm_and_rejects_future_events():
 
 
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     security.arm()
 
@@ -124,7 +124,7 @@ def test_disarm_stops_alarm_and_rejects_future_events():
 def test_disarm_twice_stops_alarm_only_once():
 
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     security.arm()
 
@@ -140,7 +140,7 @@ def test_disarm_twice_stops_alarm_only_once():
 def test_rearm_after_disarm():
 
     fake_alarm = FakeAlarmManager()
-    security = SecurityManager(fake_alarm)
+    security = SecurityManager(fake_alarm, alarm_starter=lambda cause: fake_alarm.start_alarm())
 
     security.arm()
     result1 = security.handle_event("POWER_DISCONNECTED")
@@ -169,7 +169,7 @@ import pytest
 def test_all_valid_events_types(event_type):
 
     alarm = FakeAlarmManager()
-    security = SecurityManager(alarm)
+    security = SecurityManager(alarm, alarm_starter=lambda cause: alarm.start_alarm())
 
     security.arm()
 
@@ -188,7 +188,7 @@ def test_all_valid_events_types(event_type):
 
 def _armed(clock=None):
     fake = FakeAlarmManager()
-    security = SecurityManager(fake, clock=clock)
+    security = SecurityManager(fake, alarm_starter=lambda cause: fake.start_alarm(), clock=clock)
     security.arm()
     return security, fake
 
@@ -272,7 +272,7 @@ class DyingAlarm(FakeAlarmManager):
 def test_input_flow_returns_when_siren_died():
     now = [0.0]
     fake = DyingAlarm()
-    security = SecurityManager(fake, clock=lambda: now[0])
+    security = SecurityManager(fake, alarm_starter=lambda cause: fake.start_alarm(), clock=lambda: now[0])
     security.arm()
     security.handle_event("MOTION_DETECTED")
     fake.alarm_active = False
@@ -287,7 +287,7 @@ def test_input_flow_returns_when_siren_died():
 def test_cause_recorded_even_if_start_fails_and_retry():
     fake = DyingAlarm()
     fake.fail = True
-    security = SecurityManager(fake)
+    security = SecurityManager(fake, alarm_starter=lambda cause: fake.start_alarm())
     security.arm()
     try:
         security.handle_event("USB_CONNECTED")
@@ -310,7 +310,7 @@ def test_manager_without_alarm_active_is_not_treated_as_active():
         def stop_alarm(self):
             pass
 
-    security = SecurityManager(Bare())
+    security = SecurityManager(Bare(), alarm_starter=lambda cause: None)
     security.arm()
     security.handle_event("MOTION_DETECTED")
     assert security.handle_event("INPUT_DETECTED") is True

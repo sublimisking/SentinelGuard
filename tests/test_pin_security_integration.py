@@ -32,6 +32,7 @@ def system(tmp_path):
 
     security = SecurityManager(
         alarm,
+        alarm_starter=lambda cause: alarm.start_alarm(),
         pin_verifier=pin_manager.verify_pin,
         clock=lambda: now[0]
     )

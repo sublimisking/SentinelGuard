@@ -15,6 +15,7 @@ def app(tmp_path):
     app.power_monitor.enabled = True
     app.security_manager.arm.side_effect = lambda: setattr(app.security_manager, "is_armed", True)
     app.security_manager.disarm.side_effect = lambda: setattr(app.security_manager, "is_armed", False)
+    app.security_manager.start_fault_alarm.side_effect = app._request_siren
     return app
 
 
@@ -569,4 +570,45 @@ def test_first_start_failure_captures_photo_then_single_alarm_started(siren_app)
     started = [e for e in app.get_recent_events() if e.code == "ALARM_STARTED"]
     assert len(started) == 1
     assert "USB" in started[0].message
+    assert app.camera_capture.capture_async.call_count == 1
+
+
+def _chronological(app):
+    return [e.code for e in reversed(app.event_store.recent(limit=50))]
+
+
+def test_event_and_pin_timeout_are_recorded_before_siren_failure(siren_app):
+    app, fake, now, router = siren_app
+    fake.raise_on_start = True
+    router.handle_event("USB_CONNECTED")
+    order = _chronological(app)
+    assert order.index("USB_CONNECTED") < order.index("ALARM_FAILED")
+    app.security_manager._alarm_cause = None
+    router.handle_event("INPUT_DETECTED")
+    now[0] += 3.0
+    _run(app, now, 11)
+    order = _chronological(app)
+    assert "PIN_TIMEOUT" in order
+
+
+def test_instantly_dying_thread_still_logs_single_alarm_started(siren_app):
+    app, fake, now, router = siren_app
+    fake.dies = True
+    router.handle_event("USB_CONNECTED")
+    _run(app, now, 6)
+    codes_ = codes(app)
+    assert codes_.count("ALARM_STARTED") == 1
+    order = _chronological(app)
+    assert order.index("USB_CONNECTED") < order.index("ALARM_STARTED")
+
+
+def test_sensor_fault_with_real_security_manager(siren_app):
+    app, fake, now, router = siren_app
+    fake.dies = False
+    app.sensor_health = dict.fromkeys(("usb", "power", "input", "motion"), "failed")
+    app.tick()
+    order = _chronological(app)
+    assert order.index("ALL_SENSORS_FAILED") < order.index("ALARM_STARTED")
+    assert order.count("ALARM_STARTED") == 1
+    assert app.security_manager.alarm_cause == "ALL_SENSORS_FAILED"
     assert app.camera_capture.capture_async.call_count == 1

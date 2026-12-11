@@ -28,6 +28,7 @@ def make_security(correct="864201"):
     now = [100.0]
     security = SecurityManager(
         FakeAlarm(),
+        alarm_starter=lambda cause: None,
         pin_verifier=lambda pin: pin == correct,
         clock=lambda: now[0],
     )
@@ -75,7 +76,7 @@ def test_locked_attempts_do_not_call_verifier():
     verifier = Mock(return_value=False)
     now = [0.0]
     security = SecurityManager(
-        FakeAlarm(), pin_verifier=verifier, clock=lambda: now[0]
+        FakeAlarm(), alarm_starter=lambda cause: None, pin_verifier=verifier, clock=lambda: now[0]
     )
     security.arm()
     for _ in range(4):

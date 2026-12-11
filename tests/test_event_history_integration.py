@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 from sentinelguard.app import SecurityEventRouter, SentinelGuardApp
 from sentinelguard.core.event_store import EventStore
+from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.ui.main_window import MainWindow
 
 
@@ -19,11 +20,14 @@ def make_app(tmp_path):
 
 def test_usb_and_alarm_are_recorded_once(tmp_path):
     app = make_app(tmp_path)
-    security = Mock()
-    security.handle_event.return_value = True
-    security.handle_event.side_effect = lambda e: (
-        setattr(app.alarm_manager, "alarm_active", True) or True
+    app.alarm_manager = SimpleNamespace(
+        alarm_active=False, start_alarm=Mock()
     )
+    app._photo_started = True
+    security = SecurityManager(
+        app.alarm_manager, alarm_starter=app._request_siren
+    )
+    security.arm()
     router = SecurityEventRouter(
         security, Mock(), on_security_event=app._on_security_event
     )

@@ -24,10 +24,11 @@ class SecurityManager:
         alarm_manager,
         pin_verifier=None,
         clock=None,
-        alarm_starter=None
+        *,
+        alarm_starter
     ):
         self.alarm_manager = alarm_manager
-        # Tek siren baslatma girisi; verilmezse dogrudan alarm_manager.
+        # Sirenin tek baslatma girisi (zorunlu); SecurityManager dogrudan baslatmaz.
         self.alarm_starter = alarm_starter
         # Son kabul edilen olay siren calarken mi geldi (kaydi isaretlemek icin).
         self.last_event_followup = False
@@ -56,10 +57,7 @@ class SecurityManager:
         self._run_starter(cause)
 
     def _run_starter(self, cause: str):
-        if self.alarm_starter is not None:
-            self.alarm_starter(cause)
-        else:
-            self.alarm_manager.start_alarm()
+        self.alarm_starter(cause)
 
     def retry_alarm(self):
         """Neden varken siren susmussa yeniden baslatir (fail-closed)."""

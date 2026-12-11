@@ -235,13 +235,16 @@ def make_app(tmp_path, enabled=True):
 def test_alarm_triggers_capture_once(tmp_path):
     app = make_app(tmp_path)
     app._request_siren("USB_CONNECTED")
+    app._start_pending_siren()
     app._request_siren("MOTION_DETECTED")
+    app._start_pending_siren()
     assert app.camera_capture.capture_async.call_count == 1
 
 
 def test_disabled_setting_skips_capture(tmp_path):
     app = make_app(tmp_path, enabled=False)
     app._request_siren("USB_CONNECTED")
+    app._start_pending_siren()
     app.camera_capture.capture_async.assert_not_called()
 
 
@@ -261,7 +264,7 @@ def test_capture_failure_never_stops_alarm_logging(tmp_path):
     app = make_app(tmp_path)
     app.camera_capture.capture_async.side_effect = RuntimeError("boom")
     app._request_siren("USB_CONNECTED")
-    app._record_alarm_start()
+    app._start_pending_siren()
     codes = [r.code for r in app.get_recent_events()]
     assert "ALARM_STARTED" in codes
     assert "PHOTO_FAILED" in codes

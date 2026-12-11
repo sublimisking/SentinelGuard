@@ -373,11 +373,20 @@ class SentinelGuardApp:
         return getattr(self, "_retry_clock", time.monotonic)()
 
     def _request_siren(self, cause):
-        """Sirenin tek baslatma girisi; istisna atmaz.
+        """Siren istegini siraya alir (ilk neden kalir); baslatma kayittan sonra."""
+        if getattr(self, "_siren_pending", None) is None:
+            self._siren_pending = cause
 
-        Fotograf ilk alarm nedeninde bir kez cekilir, son denemeden itibaren
-        SIREN_RETRY_SECONDS dolmadan yeniden denenmez.
+    def _start_pending_siren(self):
+        """Sirenin tek baslatma yeri; olay kaydi yazildiktan sonra cagrilir.
+
+        Fotograf ilk alarm nedeninde bir kez cekilir; son denemeden itibaren
+        SIREN_RETRY_SECONDS dolmadan yeniden denenmez. Istisna atmaz.
         """
+        cause = getattr(self, "_siren_pending", None)
+        if cause is None:
+            return
+        self._siren_pending = None
         self._capture_photo_once()
         now = self._now()
         if now < getattr(self, "_siren_retry_at", 0.0):
@@ -388,6 +397,9 @@ class SentinelGuardApp:
         except Exception as error:
             print(f"Alarm başlatma hatası: {error}")
             self._log_alarm_issue("ALARM_FAILED", "system", "Siren başlatılamadı")
+            return
+        trigger = "INPUT_DETECTED" if cause == "PIN_TIMEOUT" else cause
+        self._record_alarm_start(trigger, cause)
 
     def _log_alarm_issue(self, code, category, message):
         # Basarisizlik kodlari tek kumede tekillestirilir (baslatma + calma).
@@ -412,15 +424,14 @@ class SentinelGuardApp:
         first = getattr(getattr(self, "security_manager", None), "alarm_cause", None)
         if isinstance(first, str):
             cause = first
-        alarm_manager = getattr(self, "alarm_manager", None)
-        # ALARM_STARTED = siren is parcacigi basladi; ses hatalari drain_issues ile ayri kaydedilir.
-        if alarm_manager is not None and getattr(alarm_manager, "alarm_active", False):
-            self._alarm_logged = True
-            self._alarm_trigger = trigger
-            message = "Siren başlatıldı"
-            if cause is not None:
-                message += f": {ALARM_CAUSE_NAMES.get(cause, cause)}"
-            self._log_event("ALARM_STARTED", "alarm", message)
+        # ALARM_STARTED = start_alarm istisnasiz dondu (ilk basarili baslatma);
+        # ses hatalari drain_issues ile ayri kaydedilir.
+        self._alarm_logged = True
+        self._alarm_trigger = trigger
+        message = "Siren başlatıldı"
+        if cause is not None:
+            message += f": {ALARM_CAUSE_NAMES.get(cause, cause)}"
+        self._log_event("ALARM_STARTED", "alarm", message)
 
     def _on_security_event(self, event_type):
         names = {
@@ -450,7 +461,7 @@ class SentinelGuardApp:
                 self._log_event(event_type, "security", f"{message} (alarm sırasında)")
             return
         self._log_event(event_type, "security", message)
-        self._record_alarm_start(event_type)
+        self._start_pending_siren()
 
     # --- Guncelleme ---
 
@@ -742,12 +753,12 @@ class SentinelGuardApp:
             self._siren_ok_since = None
         # Hiz siniri _request_siren icinde (son denemeden itibaren).
         self.security_manager.retry_alarm()
-        self._record_alarm_start()
+        self._start_pending_siren()
 
     def _start_fault_alarm(self, cause):
         try:
             self.security_manager.start_fault_alarm(cause)
-            self._record_alarm_start(cause=cause)
+            self._start_pending_siren()
         except Exception as error:
             print(f"Alarm başlatma hatası: {error}")
         try:
@@ -805,7 +816,7 @@ class SentinelGuardApp:
                 try:
                     if self.security_manager.check_pin_timeout():
                         self._log_event("PIN_TIMEOUT", "alarm", "PIN süresi doldu")
-                        self._record_alarm_start("INPUT_DETECTED", "PIN_TIMEOUT")
+                        self._start_pending_siren()
                 except Exception as error:
                     self._handle_delivery_failure(error)
             window = getattr(self, "main_window", None)
@@ -846,7 +857,6 @@ class SentinelGuardApp:
         self._log_event("DISARMED", "system", "Koruma PIN ile kapatıldı")
         self._unlock_pin_record()
         self._alarm_logged = False
-        self._photo_started = False
         self._photo_started = False
         self._logged_issue_codes = set()
         self._followup_logged_at = {}

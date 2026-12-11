@@ -38,6 +38,7 @@ def make_session(pin_verifier=None):
     backend = FakeInputBackend()
     security = SecurityManager(
         alarm,
+        alarm_starter=lambda cause: alarm.start_alarm(),
         pin_verifier=pin_verifier,
         clock=lambda: now[0],
     )

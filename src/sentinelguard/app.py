@@ -10,7 +10,7 @@ import winsound
 from tkinter import messagebox
 
 from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
-from sentinelguard.core import alarm_sounds
+from sentinelguard.core import alarm_sounds, protection_state
 from sentinelguard.core.camera_capture import (
     CameraCapture,
     _read_settings,
@@ -617,7 +617,21 @@ class SentinelGuardApp:
         self.status_var.set("3 saniye sonra koruma başlayacak.")
         self.arming_after_id = self.root.after(3000, self.activate_protection)
 
-    def activate_protection(self):
+    def restore_protection(self):
+        try:
+            if not protection_state.read_state():
+                return
+        except (OSError, ValueError, RecursionError):
+            self._log_event("PROTECTION_STATE_CORRUPT", "system", "Önceki koruma durumu okunamadı")
+        self.activate_protection(restoring=True)
+
+    def _save_protection_state(self, armed):
+        try:
+            protection_state.write_state(armed)
+        except OSError:
+            self._log_event("PROTECTION_STATE_WRITE_FAILED", "system", "Koruma durumu kaydedilemedi")
+
+    def activate_protection(self, *, restoring=False):
         if getattr(self, "_preview", None):
             try:
                 winsound.PlaySound(None, 0)
@@ -653,12 +667,17 @@ class SentinelGuardApp:
             self.status_var.set(f"Koruma başlatılamadı: {error}")
             return
 
+        self._save_protection_state(True)
         self.next_power_check = time.monotonic()
         rows = [f"{label} {HEALTH_LABELS[self.sensor_health[name]]}"
                 for name, label in SENSOR_NAMES.items()]
         summary = " · ".join(rows)
         self._log_event("ARMED", "system", f"Koruma etkinleştirildi. {summary}")
-        self.status_var.set(f"Koruma aktif. {summary}")
+        status = "Koruma aktif"
+        if restoring:
+            status = "Koruma önceki oturumdan geri yüklendi"
+            self._log_event("PROTECTION_RESTORED", "system", status)
+        self.status_var.set(f"{status}. {summary}")
         if any(state not in WATCHING for state in self.sensor_health.values()) and self.get_arm_summary():
             try:
                 self.summary_window = ArmSummaryWindow(self.root, rows, self._finish_summary)
@@ -855,6 +874,7 @@ class SentinelGuardApp:
                 window.destroy()
             except Exception as error:
                 print(f"Özet penceresi kapatılamadı: {error}")
+        self._save_protection_state(False)
         self._log_event("DISARMED", "system", "Koruma PIN ile kapatıldı")
         self._unlock_pin_record()
         self._drain_alarm_issues()

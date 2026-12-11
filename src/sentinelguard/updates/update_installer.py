@@ -5,6 +5,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from sentinelguard.updates.update_downloader import DEFAULT_UPDATE_DIR
+from sentinelguard.updates.update_signing import (
+    SIG_SUFFIX,
+    SignatureError,
+    verify_file
+)
 
 
 class UpdateInstallError(RuntimeError):
@@ -22,10 +27,12 @@ class UpdateInstaller:
     def __init__(
         self,
         allowed_dir: Path | None = None,
-        popen: Callable[..., object] = subprocess.Popen
+        popen: Callable[..., object] = subprocess.Popen,
+        public_key: bytes | None = None
     ):
         self.allowed_dir = Path(allowed_dir or DEFAULT_UPDATE_DIR)
         self._popen = popen
+        self._public_key = public_key
 
     def build_command(self, installer: Path) -> list[str]:
         log_path = installer.with_suffix(".log")
@@ -42,7 +49,8 @@ class UpdateInstaller:
     def launch(
         self,
         installer: Path,
-        shutdown: Callable[[], None]
+        shutdown: Callable[[], None],
+        tag: str = ""
     ) -> None:
         """Kurulumu baslatir, sonra shutdown() ile uygulamayi kapatir."""
 
@@ -52,6 +60,23 @@ class UpdateInstaller:
             )
 
         path = self._validate(installer)
+
+        # TOCTOU: Popen'dan hemen once sha256 ve imza yeniden dogrulanir.
+        try:
+            if not tag:
+                raise SignatureError("Surum etiketi yok.")
+
+            verify_file(
+                path,
+                path.with_name(path.name + SIG_SUFFIX),
+                tag,
+                self._public_key
+            )
+        except SignatureError as error:
+            raise UpdateInstallError(
+                "Kurulum dosyasinin imzasi dogrulanamadi; "
+                "kurulum baslatilmadi."
+            ) from error
 
         flags = (
             getattr(subprocess, "DETACHED_PROCESS", 0)

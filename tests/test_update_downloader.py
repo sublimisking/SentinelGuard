@@ -1,10 +1,16 @@
+import base64
 import hashlib
 from io import BytesIO
 from urllib.error import URLError
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey
+)
 
 import sentinelguard.updates.update_downloader as dl_module
+from sentinelguard.updates.update_signing import build_message
 
 from sentinelguard.updates.update_checker import (
     ReleaseAsset,
@@ -35,9 +41,39 @@ def make_asset(name="SentinelGuard-Setup.exe", size=len(DATA),
     )
 
 
-def serve(monkeypatch, data=DATA):
+PRIV = Ed25519PrivateKey.generate()
+PUB = PRIV.public_key().public_bytes(
+    serialization.Encoding.Raw, serialization.PublicFormat.Raw
+)
+TAG = "v0.2.0"
+SIG_URL = URL + ".sig"
+
+
+def sign(data=DATA, tag=TAG, name="SentinelGuard-Setup.exe"):
+    digest = hashlib.sha256(data).hexdigest()
+    return base64.b64encode(PRIV.sign(build_message(tag, name, digest)))
+
+
+SIG_ASSET = ReleaseAsset("SentinelGuard-Setup.exe.sig", SIG_URL, None, None)
+
+
+def dl(tmp_path, sig_asset=SIG_ASSET, **kwargs):
+    downloader = UpdateDownloader(tmp_path, public_key=PUB, **kwargs)
+    real = downloader.download
+
+    def download(asset, progress=None):
+        return real(asset, progress, sig_asset=sig_asset, tag=TAG)
+
+    downloader.download = download
+    return downloader
+
+
+def serve(monkeypatch, data=DATA, sig=None):
+    sig = sign() if sig is None else sig
 
     def fake_urlopen(request, timeout):
+        if request.full_url.endswith(".sig"):
+            return BytesIO(sig)
         return BytesIO(data)
 
     monkeypatch.setattr(dl_module, "urlopen", fake_urlopen)
@@ -47,7 +83,7 @@ def test_download_ok(monkeypatch, tmp_path):
     serve(monkeypatch)
     calls = []
 
-    path = UpdateDownloader(tmp_path).download(
+    path = dl(tmp_path).download(
         make_asset(),
         progress=lambda got, total: calls.append(got)
     )
@@ -62,7 +98,7 @@ def test_bad_hash_removes_file(monkeypatch, tmp_path):
     asset = make_asset(digest="sha256:" + "0" * 64)
 
     with pytest.raises(UpdateDownloadError):
-        UpdateDownloader(tmp_path).download(asset)
+        dl(tmp_path).download(asset)
 
     assert list(tmp_path.iterdir()) == []
 
@@ -71,20 +107,20 @@ def test_size_mismatch(monkeypatch, tmp_path):
     serve(monkeypatch)
 
     with pytest.raises(UpdateDownloadError):
-        UpdateDownloader(tmp_path).download(make_asset(size=5))
+        dl(tmp_path).download(make_asset(size=5))
 
 
 def test_missing_digest_refused(monkeypatch, tmp_path):
     serve(monkeypatch)
 
     with pytest.raises(UpdateDownloadError):
-        UpdateDownloader(tmp_path).download(make_asset(digest=None))
+        dl(tmp_path).download(make_asset(digest=None))
 
 
 def test_missing_digest_allowed_when_disabled(monkeypatch, tmp_path):
     serve(monkeypatch)
 
-    path = UpdateDownloader(tmp_path, require_digest=False).download(
+    path = dl(tmp_path, require_digest=False).download(
         make_asset(digest=None)
     )
 
@@ -95,7 +131,7 @@ def test_unsafe_name_refused(monkeypatch, tmp_path):
     serve(monkeypatch)
 
     with pytest.raises(UpdateDownloadError):
-        UpdateDownloader(tmp_path).download(
+        dl(tmp_path).download(
             make_asset(name="..\\evil.exe")
         )
 
@@ -108,7 +144,7 @@ def test_network_error(monkeypatch, tmp_path):
     monkeypatch.setattr(dl_module, "urlopen", fail)
 
     with pytest.raises(UpdateDownloadError):
-        UpdateDownloader(tmp_path).download(make_asset())
+        dl(tmp_path).download(make_asset())
 
     assert list(tmp_path.iterdir()) == []
 
@@ -124,3 +160,61 @@ def test_select_installer():
     )
 
     assert select_installer(release).name == "SentinelGuard-Setup.exe"
+
+
+def test_signature_file_saved(monkeypatch, tmp_path):
+    serve(monkeypatch)
+    path = dl(tmp_path).download(make_asset())
+
+    assert (tmp_path / (path.name + ".sig")).read_bytes() == sign()
+
+
+def test_missing_sig_asset_refused(monkeypatch, tmp_path):
+    serve(monkeypatch)
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path, sig_asset=None).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_wrong_signature_refused(monkeypatch, tmp_path):
+    other = Ed25519PrivateKey.generate()
+    digest = hashlib.sha256(DATA).hexdigest()
+    bad = base64.b64encode(other.sign(
+        build_message(TAG, "SentinelGuard-Setup.exe", digest)
+    ))
+    serve(monkeypatch, sig=bad)
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_signature_for_other_version_refused(monkeypatch, tmp_path):
+    serve(monkeypatch, sig=sign(tag="v0.1.0"))
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_signature_for_other_filename_refused(monkeypatch, tmp_path):
+    serve(monkeypatch, sig=sign(name="Other-Setup.exe"))
+
+    with pytest.raises(UpdateDownloadError):
+        dl(tmp_path).download(make_asset())
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_garbage_or_oversize_signature_refused(monkeypatch, tmp_path):
+    for sig in (b"not base64!!", b"A" * 5000):
+        serve(monkeypatch, sig=sig)
+
+        with pytest.raises(UpdateDownloadError):
+            dl(tmp_path).download(make_asset())
+
+        assert list(tmp_path.iterdir()) == []

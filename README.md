@@ -11,7 +11,7 @@ A Windows laptop security application for libraries, cafés, and shared workspac
 - Alarm photo: one camera photo is taken when the alarm starts
 - Lift alarm: while protection is armed, the camera watches for the laptop being picked up and or its lens being covered, and sounds the siren (sensitivity: Low / Medium / High)
 - Local security event history (last 10 events) and a Photos tab
-- Automatic updates from GitHub with SHA256 verification
+- Automatic updates from GitHub with ed25519 signature + SHA256 verification (see docs/RELEASE-SIGNING.md)
 
 ## Privacy
 SentinelGuard works entirely on your computer. It has no accounts, no analytics, and no cloud service.

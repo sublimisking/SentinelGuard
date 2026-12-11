@@ -43,10 +43,13 @@ class PinWindow:
         self,
         root,
         security_manager,
+        *,
+        check_timeout,
         on_disarmed=None
     ):
         self.security_manager = security_manager
         self.on_disarmed = on_disarmed
+        self.check_timeout = check_timeout
 
         self.is_visible = False
         self._after_id = None
@@ -168,7 +171,7 @@ class PinWindow:
             self.hide()
             return
 
-        self.security_manager.check_pin_timeout()
+        self.check_timeout()
 
         status = get_pin_status_text(self.security_manager)
         if status != self.status_var.get():

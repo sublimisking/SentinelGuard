@@ -1,4 +1,17 @@
+from dataclasses import dataclass
 import time
+
+
+@dataclass(frozen=True)
+class Decision:
+    kind: str
+    event: str | None = None
+
+    def __bool__(self):
+        return self.kind != "IGNORE"
+
+
+IGNORE = Decision("IGNORE")
 
 
 class SecurityManager:
@@ -17,19 +30,24 @@ class SecurityManager:
         "MOTION_DETECTED",
         "CAMERA_OBSTRUCTED",
         "PERSON_DETECTED",
+        "ALL_SENSORS_FAILED",
+        "MONITOR_ERROR",
     })
 
     def __init__(
         self,
         alarm_manager,
         pin_verifier=None,
-        clock=None
+        clock=None,
+        on_pin_check=None
     ):
         self.alarm_manager = alarm_manager
+        self.on_pin_check = on_pin_check
         self.pin_verifier = pin_verifier
         self.clock = clock if clock is not None else time.monotonic
 
         self.is_armed = False
+        self._alarm_cause = None
         self.pin_deadline = None
         self.pin_timeout_triggered = False
         self.failed_pin_attempts = 0
@@ -61,6 +79,7 @@ class SecurityManager:
             return
 
         self.is_armed = True
+        self._alarm_cause = None
         self.pin_deadline = None
         self.pin_timeout_triggered = False
         self._reset_pin_attempts()
@@ -73,6 +92,7 @@ class SecurityManager:
             return
 
         self.is_armed = False
+        self._alarm_cause = None
         self.pin_deadline = None
         self.pin_timeout_triggered = False
         self._reset_pin_attempts()
@@ -81,53 +101,33 @@ class SecurityManager:
 
         print("SentinelGuard koruma modu kapatildi.")
 
-    def handle_event(self, event_type: str) -> bool:
+    @property
+    def alarm_cause(self):
+        return self._alarm_cause
 
-        if not self.is_armed:
-            return False
+    def _alarm(self, cause):
+        self._alarm_cause = cause
+        self.pin_deadline = None
+        return Decision("ALARM", cause)
 
-        if event_type not in self.ALARM_EVENTS:
-            print(f"Taninmayan olay: {event_type}")
-            return False
-
-        # Klavye/fare icin PIN suresi baslat.
+    def handle_event(self, event_type):
+        if not self.is_armed or event_type not in self.ALARM_EVENTS:
+            return IGNORE
+        if self.alarm_cause is not None:
+            return Decision("FOLLOWUP", event_type)
         if event_type == "INPUT_DETECTED":
-
             if self.pin_deadline is not None:
-                return False
+                return IGNORE
+            self.pin_deadline = self.clock() + self.PIN_TIMEOUT_SECONDS
+            return Decision("PIN_WINDOW", event_type)
+        return self._alarm(event_type)
 
-            self.pin_deadline = (
-                self.clock() + self.PIN_TIMEOUT_SECONDS
-            )
-
-            print("Giris algilandi. PIN icin 10 saniye.")
-            return True
-
-        # Diger guvenlik olaylari aninda alarm verir.
-        self.alarm_manager.start_alarm()
-        return True
-
-    def check_pin_timeout(self) -> bool:
-
-        if not self.is_armed:
-            return False
-
-        if self.pin_deadline is None:
-            return False
-
-        if self.pin_timeout_triggered:
-            return False
-
-        if self.clock() < self.pin_deadline:
-            return False
-
+    def check_pin_timeout(self):
+        if self.pin_deadline is None or self.clock() < self.pin_deadline:
+            return IGNORE
         self.pin_timeout_triggered = True
-        self.alarm_manager.start_alarm()
+        return self._alarm("PIN_TIMEOUT")
 
-        print("PIN suresi doldu!")
-        return True
-
-    
     def submit_pin(self, pin: str) -> bool:
 
         # Koruma aktif degilse PIN dogrulama yapma.
@@ -138,8 +138,8 @@ class SecurityManager:
         if self.pin_verifier is None:
             return False
 
-        # Bekleme suresi dolduysa once bunu isle.
-        self.check_pin_timeout()
+        if self.on_pin_check is not None:
+            self.on_pin_check()
 
         # Bekleme suresindeyken PIN'e bakma (tahmin saldirisini yavaslat).
         if self.lockout_remaining() > 0:

@@ -201,6 +201,7 @@ def test_app_tick_drains_alarm_issues(alarm, tmp_path, with_store):
     manager.stop_alarm()
 
     app = SentinelGuardApp.__new__(SentinelGuardApp)
+    app._reset_alarm_session()
     app.closed = False
     app.alarm_manager = manager
     app.event_store = EventStore(tmp_path / "events.db") if with_store else None
@@ -367,6 +368,7 @@ def test_start_alarm_returns_while_output_restore_is_blocked(alarm):
 @pytest.mark.parametrize("failing_drain", ["photo", "alarm"])
 def test_app_tick_drain_failure_does_not_trigger_sensor_alarm(failing_drain, capsys):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
+    app._reset_alarm_session()
     app.closed = False
     app.monitor_fault = False
     app.security_manager = Mock(is_armed=False)
@@ -428,3 +430,12 @@ def test_alarm_issues_exclude_private_error_details(alarm, caplog):
     for private_value in (private_path, device_id):
         assert all(private_value not in message for _, message in issues)
         assert private_value not in caplog.text
+
+
+def test_thread_start_failure_leaves_alarm_stoppable(alarm, monkeypatch):
+    manager = alarm[0]
+    monkeypatch.setattr("threading.Thread.start", Mock(side_effect=RuntimeError("thread")))
+    with pytest.raises(RuntimeError, match="thread"):
+        manager.start_alarm()
+    assert manager.alarm_active is False
+    manager.stop_alarm()

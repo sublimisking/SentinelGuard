@@ -63,7 +63,12 @@ class AlarmManager:
                 daemon=False,
                 name="SentinelGuardAlarm"
             )
-            self.alarm_thread.start()
+            try:
+                self.alarm_thread.start()
+            except Exception:
+                self.alarm_thread = None
+                self.alarm_active = False
+                raise
 
         logger.info("Alarm başlatıldı")
 

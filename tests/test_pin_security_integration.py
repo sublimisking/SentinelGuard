@@ -78,7 +78,8 @@ def test_correct_pin_stops_usb_alarm(system):
 
     security.handle_event("USB_DISCONNECTED")
 
-    assert alarm.start_count == 1
+    assert security.alarm_cause is not None
+    assert alarm.start_count == 0
 
     assert security.submit_pin("864201") is True
     assert security.is_armed is False
@@ -94,8 +95,9 @@ def test_pin_works_after_timeout(system):
 
     now[0] = 110.0
 
-    assert security.check_pin_timeout() is True
-    assert alarm.start_count == 1
+    assert security.check_pin_timeout().event == "PIN_TIMEOUT"
+    assert security.alarm_cause is not None
+    assert alarm.start_count == 0
 
     assert security.submit_pin("864201") is True
     assert security.is_armed is False
@@ -109,7 +111,8 @@ def test_wrong_pin_cannot_stop_alarm(system):
 
     security.handle_event("POWER_DISCONNECTED")
 
-    assert alarm.start_count == 1
+    assert security.alarm_cause is not None
+    assert alarm.start_count == 0
 
     assert security.submit_pin("000000") is False
     assert security.is_armed is True

@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+from sentinelguard.core.security_manager import Decision, IGNORE
 from sentinelguard.core.pin_manager import PinManager
 from sentinelguard.main import (
     SecurityEventRouter,
@@ -11,7 +12,7 @@ from sentinelguard.main import (
 def test_accepted_security_event_notifies_ui():
 
     security = Mock()
-    security.handle_event.return_value = True
+    security.handle_event.return_value = Decision("PIN_WINDOW", "INPUT_DETECTED")
 
     on_event = Mock()
 
@@ -115,6 +116,8 @@ def test_tick_checks_all_security_systems():
 
     app.security_manager = Mock()
     app.security_manager.is_armed = True
+    app.security_manager.alarm_cause = None
+    app.security_manager.check_pin_timeout.return_value = IGNORE
 
     app.usb_monitor = Mock()
     app.power_monitor = Mock()

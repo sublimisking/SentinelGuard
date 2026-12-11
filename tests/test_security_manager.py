@@ -25,8 +25,8 @@ def test_alarm_when_armed():
     result = security.handle_event("POWER_DISCONNECTED")
 
     # 4. bekledigimiz sonuclari kontrol et
-    assert result is True
-    assert fake_alarm.start_count == 1
+    assert result.kind == "ALARM"
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 0
 
 def test_event_is_rejected_when_not_armed():
@@ -38,7 +38,7 @@ def test_event_is_rejected_when_not_armed():
     result = security.handle_event("POWER_DISCONNECTED")
 
     # . bekledigimiz sonuclari kontrol et
-    assert result is False
+    assert result.kind == "IGNORE"
     assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 0
 
@@ -54,8 +54,8 @@ def test_alarm_stops_when_disarmed():
     result = security.handle_event("POWER_DISCONNECTED")
 
     # 4. bekledigimiz sonuclari kontrol et
-    assert result is True
-    assert fake_alarm.start_count == 1
+    assert result.kind == "ALARM"
+    assert fake_alarm.start_count == 0
 
     # 5. Koruma modunu kapat
     security.disarm()
@@ -64,8 +64,8 @@ def test_alarm_stops_when_disarmed():
     result = security.handle_event("POWER_DISCONNECTED")
 
     # 7. bekledigimiz sonuclari kontrol et
-    assert result is False
-    assert fake_alarm.start_count == 1
+    assert result.kind == "IGNORE"
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 1
 
 def test_invalid_event_is_rejected():
@@ -80,11 +80,11 @@ def test_invalid_event_is_rejected():
     result = security.handle_event("SOMETHING_RANDOM")
 
     # 4. bekledigimiz sonuclari kontrol et
-    assert result is False
+    assert result.kind == "IGNORE"
     assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 0
 
-def test_multiple_valid_events_call_alarm_each_time():
+def test_multiple_valid_events_preserve_first_cause():
 
     fake_alarm = FakeAlarmManager()
     security = SecurityManager(fake_alarm)
@@ -92,11 +92,12 @@ def test_multiple_valid_events_call_alarm_each_time():
     security.arm()
 
     result1 = security.handle_event("POWER_DISCONNECTED")
-    result2 = security.handle_event("POWER_DISCONNECTED")
+    result2 = security.handle_event("USB_CONNECTED")
 
-    assert result1 is True
-    assert result2 is True
-    assert fake_alarm.start_count == 2
+    assert result1.kind == "ALARM"
+    assert result2.kind == "FOLLOWUP"
+    assert security.alarm_cause == "POWER_DISCONNECTED"
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 0
 
 def test_disarm_stops_alarm_and_rejects_future_events():
@@ -113,8 +114,8 @@ def test_disarm_stops_alarm_and_rejects_future_events():
 
     result = security.handle_event("USB_CONNECTED")
 
-    assert result is False
-    assert fake_alarm.start_count == 1
+    assert result.kind == "IGNORE"
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 1
 
 def test_disarm_twice_stops_alarm_only_once():
@@ -130,7 +131,7 @@ def test_disarm_twice_stops_alarm_only_once():
     security.disarm()
 
     assert security.is_armed is False
-    assert fake_alarm.start_count == 1
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 1
 
 def test_rearm_after_disarm():
@@ -145,9 +146,9 @@ def test_rearm_after_disarm():
     security.arm()
     result2 = security.handle_event("USB_CONNECTED")
 
-    assert result1 is True
-    assert result2 is True
-    assert fake_alarm.start_count == 2
+    assert result1.kind == "ALARM"
+    assert result2.kind == "ALARM"
+    assert fake_alarm.start_count == 0
     assert fake_alarm.stop_count == 1
 
 
@@ -171,7 +172,7 @@ def test_all_valid_events_types(event_type):
 
     result = security.handle_event(event_type)
 
-    assert result is True
+    assert result.event == event_type
 
     if event_type == "INPUT_DETECTED":
         # Klavye/fare: alarm degil, PIN sayaci baslar.
@@ -180,4 +181,5 @@ def test_all_valid_events_types(event_type):
 
     else:
         # Diger olaylar aninda alarm baslatir.
-        assert alarm.start_count == 1
+        assert result.kind == "ALARM"
+        assert alarm.start_count == 0

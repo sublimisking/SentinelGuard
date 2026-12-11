@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.app import SecurityEventRouter, SentinelGuardApp
 from sentinelguard.core.event_store import EventStore
 from sentinelguard.ui.main_window import MainWindow
@@ -11,19 +12,17 @@ from sentinelguard.ui.main_window import MainWindow
 def make_app(tmp_path):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
     app.event_store = EventStore(tmp_path / "events.db")
-    app._alarm_logged = False
-    app.alarm_manager = SimpleNamespace(alarm_active=False)
+    app._reset_alarm_session()
+    app.alarm_manager = SimpleNamespace(alarm_active=False, start_alarm=Mock())
+    app.security_manager = SecurityManager(app.alarm_manager)
+    app.security_manager.arm()
     app.pin_manager = SimpleNamespace(verify_pin=lambda pin: pin == "123456")
     return app
 
 
 def test_usb_and_alarm_are_recorded_once(tmp_path):
     app = make_app(tmp_path)
-    security = Mock()
-    security.handle_event.return_value = True
-    security.handle_event.side_effect = lambda e: (
-        setattr(app.alarm_manager, "alarm_active", True) or True
-    )
+    security = app.security_manager
     router = SecurityEventRouter(
         security, Mock(), on_security_event=app._on_security_event
     )
@@ -73,8 +72,7 @@ def test_log_failure_never_blocks_security_event(tmp_path):
     app = make_app(tmp_path)
     app.event_store = Mock()
     app.event_store.add.side_effect = OSError("Disk error")
-    security = Mock()
-    security.handle_event.return_value = True
+    security = app.security_manager
     on_event = Mock()
     router = SecurityEventRouter(
         security, on_event, on_security_event=app._on_security_event

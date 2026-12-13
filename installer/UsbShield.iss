@@ -54,17 +54,40 @@ begin
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\' + Script) + '" ' + Args);
 end;
 
-procedure InstallTask(const Name, XmlFile: String);
+// Runs schtasks via cmd.exe so stdout+stderr land in a log; failure message carries exit code and text.
+function Schtasks(const Params: String; out Output: String): Integer;
+var
+  Log: String;
+  Raw: AnsiString;
 begin
-  Check(Run(ExpandConstant('{sys}\schtasks.exe'),
-    '/Create /TN "' + Name + '" /XML "' + ExpandConstant('{app}\' + XmlFile) + '" /F'), 'schtasks /Create');
+  Log := ExpandConstant('{tmp}\schtasks.log');
+  DeleteFile(Log);
+  Result := Run(ExpandConstant('{cmd}'), '/C ""' + ExpandConstant('{sys}\schtasks.exe') + '" ' + Params + ' >"' + Log + '" 2>&1"');
+  if LoadStringFromFile(Log, Raw) then Output := Trim(String(Raw)) else Output := '';
+end;
+
+procedure InstallTask(const Name, XmlFile: String);
+var
+  Code: Integer;
+  Output: String;
+begin
+  Code := Schtasks('/Create /TN "' + Name + '" /XML "' + ExpandConstant('{app}\' + XmlFile) + '" /F', Output);
+  if Code <> 0 then RaiseException('schtasks /Create "' + Name + '" failed (' + IntToStr(Code) + '): ' + Output);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Ignored: String;
 begin
   // Otherwise SYSTEM would run scripts from a user-writable folder (/DIR= override).
   if (CurStep = ssInstall) and (CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf}\SentinelGuard\UsbShield')) <> 0) then
     RaiseException('USB Shield must be installed to ' + ExpandConstant('{commonpf}\SentinelGuard\UsbShield'));
+  // Upgrade: stop the running SYSTEM loop so it releases usbshield.ps1 and the task can be replaced (absent task: ignored).
+  if CurStep = ssInstall then
+  begin
+    Schtasks('/End /TN "' + LoopTask + '"', Ignored);
+    Schtasks('/End /TN "' + OnceTask + '"', Ignored);
+  end;
   if CurStep <> ssPostInstall then Exit;
   Check(RunPs('setup-lease.ps1', '-Action Create'), 'setup-lease Create');
   InstallTask(LoopTask, 'UsbShield-Loop.xml');

@@ -38,6 +38,9 @@ const
   LoopTask = 'SentinelGuard\UsbShield Loop';
   OnceTask = 'SentinelGuard\UsbShield Once';
 
+var
+  LoopStopped, LoopStarted: Boolean;
+
 function Run(const FileName, Params: String): Integer;
 begin
   if not Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then Result := -1;
@@ -62,8 +65,8 @@ var
 begin
   Log := ExpandConstant('{tmp}\schtasks.log');
   DeleteFile(Log);
-  Result := Run(ExpandConstant('{cmd}'), '/C ""' + ExpandConstant('{sys}\schtasks.exe') + '" ' + Params + ' >"' + Log + '" 2>&1"');
-  if LoadStringFromFile(Log, Raw) then Output := Trim(String(Raw)) else Output := '';
+  Result := Run(ExpandConstant('{cmd}'), '/D /C ""' + ExpandConstant('{sys}\schtasks.exe') + '" ' + Params + ' >"' + Log + '" 2>&1"');
+  if LoadStringFromFile(Log, Raw) then Output := Trim(String(Raw)) else Output := '(no schtasks output)';
 end;
 
 procedure InstallTask(const Name, XmlFile: String);
@@ -85,14 +88,25 @@ begin
   // Upgrade: stop the running SYSTEM loop so it releases usbshield.ps1 and the task can be replaced (absent task: ignored).
   if CurStep = ssInstall then
   begin
-    Schtasks('/End /TN "' + LoopTask + '"', Ignored);
-    Schtasks('/End /TN "' + OnceTask + '"', Ignored);
+    LoopStopped := Schtasks('/End /TN "' + LoopTask + '"', Ignored) = 0;
+    Log('schtasks /End Loop: stopped=' + IntToStr(Ord(LoopStopped)) + ' ' + Ignored);
+    Log('schtasks /End Once: code=' + IntToStr(Schtasks('/End /TN "' + OnceTask + '"', Ignored)) + ' ' + Ignored);
   end;
   if CurStep <> ssPostInstall then Exit;
   Check(RunPs('setup-lease.ps1', '-Action Create'), 'setup-lease Create');
   InstallTask(LoopTask, 'UsbShield-Loop.xml');
   InstallTask(OnceTask, 'UsbShield-Once.xml');
+  LoopStarted := True;
   Run(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN "' + LoopTask + '"');
+end;
+
+// Setup failed or was cancelled after we stopped the Loop task: restart it so the USB block loop is not left down.
+procedure DeinitializeSetup;
+var
+  Output: String;
+begin
+  if LoopStopped and not LoopStarted then
+    Log('restart Loop after aborted setup: code=' + IntToStr(Schtasks('/Run /TN "' + LoopTask + '"', Output)) + ' ' + Output);
 end;
 
 // Disable first and abort the whole uninstall on failure: tasks and recovery files stay.

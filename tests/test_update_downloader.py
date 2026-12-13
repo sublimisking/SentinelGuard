@@ -164,6 +164,7 @@ def test_select_installer():
         notes="", page_url="",
         assets=(
             make_asset(name="source.zip"),
+            make_asset(name="SentinelGuard-UsbShield-v0.2.0-Setup.exe"),
             make_asset(name="SentinelGuard-Setup.exe")
         )
     )

@@ -68,7 +68,8 @@ def select_installer(release: ReleaseInfo) -> ReleaseAsset | None:
     for asset in release.assets:
         name = asset.name.lower()
 
-        if name.endswith(".exe") and "setup" in name:
+        # UsbShield kurulumu ayri bir yardimci paket; ana guncelleme degil.
+        if name.endswith(".exe") and "setup" in name and "usbshield" not in name:
             return asset
 
     return None

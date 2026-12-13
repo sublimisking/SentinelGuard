@@ -46,7 +46,7 @@ Actors:
 
 ### USB Shield (optional component)
 
-The USB Shield is a separate, optional add-on installer that requires administrator rights. It adds a part that runs as SYSTEM (two scheduled tasks running `usbshield.ps1`), which is a new local privilege escalation attack surface. Mitigations:
+The USB Shield is an optional component of the main installer (unchecked by default) that requires administrator rights: it is bundled as a nested installer that is launched elevated (UAC prompt), also on updates when it is already installed. It is covered by the same ed25519 signature as the main installer. It adds a part that runs as SYSTEM (two scheduled tasks running `usbshield.ps1`), which is a new local privilege escalation attack surface. Mitigations:
 - Fixed paths only: the scripts live under `%ProgramFiles%\SentinelGuard\UsbShield` (admin-writable only) and the tasks take no arguments from the user.
 - The app writes a UTC FILETIME every five seconds to the 64-bit registry value `HKLM\SOFTWARE\SentinelGuard\UsbShieldLease\Heartbeat` (REG_QWORD). SYSTEM treats a missing, unreadable or malformed value, or a timestamp more than 30 seconds from UTC now, as stale.
 - Administrators own the lease key. Inheritance is disabled. SYSTEM and Administrators have full control. Interactive users can only query and set values. Ownership, snapshot and state remain in the separate admin-controlled `UsbShield` key.

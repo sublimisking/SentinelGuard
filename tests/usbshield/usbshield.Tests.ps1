@@ -16,12 +16,9 @@ Describe 'USB Shield reconciliation' {
         $script:PolicyRoot = "TestRegistry:\policy-$testId"
         $script:OwnRoot = "TestRegistry:\owner-$testId"
         $script:MutexName = "Local\UsbShield-$testId"
-        $script:Root = Join-Path $TestDrive $testId
-        $script:Base = Join-Path $script:Root UsbShield
-        $script:LeaseDir = Join-Path $script:Base lease
-        $script:Lease = Join-Path $script:LeaseDir heartbeat
-        New-Item -ItemType Directory -Path $script:LeaseDir -Force | Out-Null
-        New-Item -ItemType File -Path $script:Lease | Out-Null
+        $script:Lease = "TestRegistry:\lease-$testId"
+        $script:LeaseRoot = $script:Lease
+        Write-Registry $script:Lease Heartbeat ([datetime]::UtcNow.ToFileTimeUtc()) QWord
         $script:devices = @([pscustomobject]@{InstanceId='OLD'; ConfigManagerErrorCode=28})
         Mock Get-PnpDevice { $script:devices }
         Mock Invoke-Pnputil { 0 }
@@ -39,20 +36,23 @@ Describe 'USB Shield reconciliation' {
         (Read-Fields $script:OwnRoot).State | Should -Be blocked
     }
 
-    It 'unblocks for a <signal> lease' -ForEach @('old','future','missing','reparse' | ForEach-Object { @{signal=$_} }) {
+    It 'accepts a fresh QWord' {
+        Test-LeaseFresh | Should -BeTrue
+    }
+
+    It 'unblocks for a <signal> lease' -ForEach @('old','future','missing','empty','string','negative','huge' | ForEach-Object { @{signal=$_} }) {
         Reconcile
         switch ($signal) {
-            old { (Get-Item $script:Lease).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-1) }
-            future { (Get-Item $script:Lease).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(2) }
+            old { Write-Registry $script:Lease Heartbeat ([datetime]::UtcNow.AddMinutes(-1).ToFileTimeUtc()) QWord }
+            future { Write-Registry $script:Lease Heartbeat ([datetime]::UtcNow.AddMinutes(2).ToFileTimeUtc()) QWord }
             missing { Remove-Item $script:Lease }
-            reparse {
-                $target = Join-Path $script:Base target
-                Move-Item $script:LeaseDir $target
-                New-Item -ItemType Junction -Path $script:LeaseDir -Target $target | Out-Null
-            }
+            empty { Remove-ItemProperty $script:Lease Heartbeat }
+            string { Write-Registry $script:Lease Heartbeat ([datetime]::UtcNow.ToFileTimeUtc().ToString()) String }
+            negative { Write-Registry $script:Lease Heartbeat ([long]-1) QWord }
+            huge { Write-Registry $script:Lease Heartbeat ([long]::MaxValue) QWord }
         }
-        try { Reconcile; Assert-Unblocked }
-        finally { if ($signal -eq 'reparse') { [IO.Directory]::Delete($script:LeaseDir) } }
+        Reconcile
+        Assert-Unblocked
     }
 
     It 'preserves a foreign <kind>' -ForEach @(@{kind='value'},@{kind='subkey'}) {

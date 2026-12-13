@@ -2,22 +2,29 @@ param([ValidateSet('Loop', 'Once', 'Off')][string]$Mode = 'Loop')
 
 $script:PolicyRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions'
 $script:OwnRoot = 'HKLM:\SOFTWARE\SentinelGuard\UsbShield'
-$script:Root = 'C:\ProgramData\SentinelGuard'
-$script:Base = Join-Path $script:Root 'UsbShield'
-$script:LeaseDir = Join-Path $script:Base 'lease'
-$script:Lease = Join-Path $script:LeaseDir 'heartbeat'
+$script:LeaseRoot = 'HKLM:\SOFTWARE\SentinelGuard\UsbShieldLease'
 $script:MutexName = 'Global\SentinelGuardUsbShield'
 $script:OffMutexTimeoutSeconds = 60
 
 function Test-LeaseFresh {
     try {
-        # A reparse race can only extend a lease the user could already renew.
-        foreach ($path in $script:Root, $script:Base, $script:LeaseDir, $script:Lease) {
-            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        $base = $key = $null
+        if ($script:LeaseRoot -like 'TestRegistry:\*') {
+            $key = Get-Item -LiteralPath $script:LeaseRoot -ErrorAction Stop
+        } else {
+            $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+            $key = $base.OpenSubKey($script:LeaseRoot.Substring(6), $false)
         }
-        return !$item.PSIsContainer -and [math]::Abs(([datetime]::UtcNow - $item.LastWriteTimeUtc).TotalSeconds) -le 30
+        if (!$key -or $key.GetValueKind('Heartbeat') -ne 'QWord') { return $false }
+        $ticks = $key.GetValue('Heartbeat', $null, 'DoNotExpandEnvironmentNames')
+        if ($ticks -isnot [long]) { return $false }
+        $time = [datetime]::FromFileTimeUtc($ticks)
+        return [math]::Abs(([datetime]::UtcNow - $time).TotalSeconds) -le 30
     } catch { return $false }
+    finally {
+        if ($key) { $key.Dispose() }
+        if ($base) { $base.Dispose() }
+    }
 }
 
 # OpenSubKey returns null for a missing key and throws on access errors.

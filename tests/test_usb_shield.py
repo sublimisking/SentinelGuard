@@ -1,72 +1,55 @@
-import os
-
 import pytest
 
 from sentinelguard.core import usb_shield
 
 
-@pytest.fixture(autouse=True)
-def reset(monkeypatch):
-    monkeypatch.setattr(usb_shield, "_last_renew", None)
+def test_renew_throttled(isolate_usb_shield, monkeypatch):
+    reg = isolate_usb_shield
+    monkeypatch.setattr(usb_shield.time, "time_ns", lambda: 123400)
+    usb_shield.renew(100)
+    usb_shield.renew(104)
+    reg.OpenKey.assert_called_once_with(reg.HKEY_LOCAL_MACHINE, r"SOFTWARE\SentinelGuard\UsbShieldLease", 0, 0x102)
+    reg.SetValueEx.assert_called_once_with(
+        reg.OpenKey.return_value.__enter__.return_value, "Heartbeat", 0, reg.REG_QWORD, 116444736000001234
+    )
+    usb_shield.renew(105)
+    assert reg.SetValueEx.call_count == 2
 
 
-def test_renew_throttled(tmp_path):
-    lease = tmp_path / "lease" / "heartbeat"
-    lease.parent.mkdir()
-    usb_shield.renew(100, lease)
-    os.utime(lease, (1, 1))
-    usb_shield.renew(104, lease)
-    assert lease.stat().st_mtime == 1
-    usb_shield.renew(105, lease)
-    assert lease.stat().st_mtime > 1
+def test_release(isolate_usb_shield):
+    reg = isolate_usb_shield
+    usb_shield.release()
+    reg.OpenKey.assert_called_once_with(reg.HKEY_LOCAL_MACHINE, usb_shield.LEASE, 0, 0x102)
+    reg.DeleteValue.assert_called_once_with(reg.OpenKey.return_value.__enter__.return_value, "Heartbeat")
+    reg.DeleteValue.side_effect = FileNotFoundError()
+    usb_shield.release(on_error=pytest.fail)
 
 
-def test_renew_noop_without_folder(tmp_path):
-    lease = tmp_path / "lease" / "heartbeat"
-    usb_shield.renew(1, lease)
-    assert not lease.parent.exists()
+@pytest.mark.parametrize("operation", [usb_shield.renew, usb_shield.release])
+def test_missing_key(isolate_usb_shield, operation):
+    isolate_usb_shield.OpenKey.side_effect = FileNotFoundError()
+    operation(on_error=pytest.fail)
+    isolate_usb_shield.SetValueEx.assert_not_called()
+    isolate_usb_shield.DeleteValue.assert_not_called()
 
 
-def test_release_idempotent(tmp_path):
-    lease = tmp_path / "lease" / "heartbeat"
-    lease.parent.mkdir()
-    usb_shield.renew(1, lease)
-    usb_shield.release(lease)
-    usb_shield.release(lease)
-    usb_shield.release(tmp_path / "none" / "heartbeat")
-    assert not lease.exists()
-
-
-def test_oserror_swallowed_and_logged(tmp_path, monkeypatch):
-    lease = tmp_path / "lease" / "heartbeat"
-    lease.parent.mkdir()
+@pytest.mark.parametrize("operation", [usb_shield.renew, usb_shield.release, usb_shield.status])
+def test_oserror(isolate_usb_shield, operation):
     errors = []
-
-    def boom(*a, **k):
-        raise PermissionError("no")
-
-    monkeypatch.setattr(type(lease), "touch", boom)
-    usb_shield.renew(1, lease, errors.append)
-    monkeypatch.setattr(type(lease), "unlink", boom)
-    usb_shield.release(lease, errors.append)
-    assert len(errors) == 2
+    error = PermissionError()
+    isolate_usb_shield.OpenKey.side_effect = error
+    operation(on_error=errors.append)
+    assert errors == [error]
 
 
-def test_status(monkeypatch):
-    from unittest.mock import MagicMock
-    import sys
-
-    registry = MagicMock()
-    monkeypatch.setitem(sys.modules, "winreg", registry)
-    registry.QueryValueEx.return_value = ("blocked", registry.REG_SZ)
+def test_status(isolate_usb_shield):
+    reg = isolate_usb_shield
+    reg.QueryValueEx.side_effect = None
+    reg.QueryValueEx.return_value = ("blocked", reg.REG_SZ)
     assert usb_shield.status() == "blocked"
-    registry.OpenKey.assert_called_once_with(registry.HKEY_LOCAL_MACHINE, r"SOFTWARE\SentinelGuard\UsbShield")
-    registry.QueryValueEx.assert_called_once_with(registry.OpenKey.return_value.__enter__.return_value, "State")
-    registry.QueryValueEx.return_value = (1, registry.REG_DWORD)
-    assert usb_shield.status() is None
-    registry.QueryValueEx.side_effect = PermissionError()
-    assert usb_shield.status() is None
-    registry.OpenKey.side_effect = FileNotFoundError()
+    reg.OpenKey.assert_called_once_with(reg.HKEY_LOCAL_MACHINE, r"SOFTWARE\SentinelGuard\UsbShield", 0, 0x20119)
+    reg.QueryValueEx.assert_called_once_with(reg.OpenKey.return_value.__enter__.return_value, "State")
+    reg.QueryValueEx.return_value = (1, reg.REG_DWORD)
     assert usb_shield.status() is None
 
 

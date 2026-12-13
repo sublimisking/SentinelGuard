@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from sentinelguard.core import i18n, protection_state, usb_shield
 
@@ -9,8 +9,14 @@ def isolate_protection_state(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def isolate_usb_shield(tmp_path, monkeypatch):
-    monkeypatch.setattr(usb_shield, "LEASE", tmp_path / "usbshield" / "lease" / "heartbeat")
+def isolate_usb_shield(monkeypatch):
+    from unittest.mock import MagicMock
+
+    registry = MagicMock(KEY_READ=0x20019, KEY_SET_VALUE=2, KEY_WOW64_64KEY=256)
+    registry.QueryValueEx.side_effect = FileNotFoundError()
+    monkeypatch.setattr(usb_shield, "winreg", registry)
+    monkeypatch.setattr(usb_shield, "_last_renew", None)
+    return registry
 
 
 @pytest.fixture(autouse=True)

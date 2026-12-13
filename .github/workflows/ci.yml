@@ -20,6 +20,11 @@ jobs:
           python -m pip install -e . pytest ruff
       - name: Pytest
         run: python -m pytest -q
+      - name: Pester (USB Shield)
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
+          Invoke-Pester tests/usbshield -CI
       # Eski ruff hatalari temizlenince zorunlu yapilacak.
       - name: Ruff
         run: python -m ruff check

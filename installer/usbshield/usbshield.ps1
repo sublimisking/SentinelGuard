@@ -1,0 +1,192 @@
+param([ValidateSet('Loop', 'Once', 'Off')][string]$Mode = 'Loop')
+
+$script:PolicyRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions'
+$script:OwnRoot = 'HKLM:\SOFTWARE\SentinelGuard\UsbShield'
+$script:Root = 'C:\ProgramData\SentinelGuard'
+$script:Base = Join-Path $script:Root 'UsbShield'
+$script:LeaseDir = Join-Path $script:Base 'lease'
+$script:Lease = Join-Path $script:LeaseDir 'heartbeat'
+$script:MutexName = 'Global\SentinelGuardUsbShield'
+$script:OffMutexTimeoutSeconds = 60
+
+function Test-LeaseFresh {
+    try {
+        # A reparse race can only extend a lease the user could already renew.
+        foreach ($path in $script:Root, $script:Base, $script:LeaseDir, $script:Lease) {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        }
+        return !$item.PSIsContainer -and [math]::Abs(([datetime]::UtcNow - $item.LastWriteTimeUtc).TotalSeconds) -le 30
+    } catch { return $false }
+}
+
+# OpenSubKey returns null for a missing key and throws on access errors.
+function Read-Registry($Path, $Name) {
+    $key = $null
+    try {
+        $drive, $relative = $Path -split ':\\', 2
+        $baseKey = Get-Item -LiteralPath ("${drive}:\") -ErrorAction Stop
+        $key = $baseKey.OpenSubKey($relative)
+        if ($null -eq $key) { return @{Result='Absent'} }
+        if (!$Name) {
+            return @{Result='Present'; HasPolicy=($key.ValueCount -gt 0 -or $key.SubKeyCount -gt 0)}
+        }
+        if ($key.GetValueNames() -notcontains $Name) { return @{Result='Absent'} }
+        $value = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+        if ($null -eq $value) { throw "Value disappeared: $Name" }
+        return @{Result='Present'; Value=$value; Kind=$key.GetValueKind($Name)}
+    } catch { return @{Result='Unknown'; Error=$_.Exception.Message} }
+    finally { if ($key) { $key.Dispose() } }
+}
+
+function Get-CheckedRegistry($Path, $Name) {
+    $read = Read-Registry $Path $Name
+    if ($read.Result -eq 'Unknown') { throw $read.Error }
+    return $read
+}
+
+function Write-Registry($Path, $Name, $Value, $Kind) {
+    $drive, $relative = $Path -split ':\\', 2
+    $baseKey = Get-Item -LiteralPath ("${drive}:\") -ErrorAction Stop
+    # Provider handles may be read-only. Resolve the test drive's real prefix
+    # and create through the writable hive without replacing an existing key.
+    $hive, $prefix = $baseKey.Name -split '\\', 2
+    $writableHive = switch ($hive) {
+        HKEY_LOCAL_MACHINE { [Microsoft.Win32.Registry]::LocalMachine }
+        HKEY_CURRENT_USER { [Microsoft.Win32.Registry]::CurrentUser }
+        default { throw "Unsupported registry hive $hive" }
+    }
+    $subkey = if ($prefix) { "$prefix\$relative" } else { $relative }
+    $key = $writableHive.CreateSubKey($subkey)
+    try { $key.SetValue($Name, $Value, $Kind) } finally { $key.Dispose() }
+}
+
+function Write-Verified($Path, $Name, $Value, $Kind) {
+    Write-Registry $Path $Name $Value $Kind
+    $read = Get-CheckedRegistry $Path $Name
+    if ($read.Result -ne 'Present' -or $read.Kind -ne $Kind -or
+        ![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($read.Value, $Value)) {
+        throw "Verification failed for $Name"
+    }
+}
+
+function Write-Status($State) {
+    Write-Registry $script:OwnRoot StateTime ([datetime]::UtcNow.ToString('o')) String
+    Write-Registry $script:OwnRoot State $State String
+}
+
+function Write-LastError($Message) {
+    try { Write-Registry $script:OwnRoot LastError $Message String } catch { Write-Warning $_ }
+}
+
+function Test-Owned {
+    $read = Get-CheckedRegistry $script:OwnRoot Owned
+    return $read.Kind -eq 'DWord' -and $read.Value -eq 1
+}
+
+function Invoke-Pnputil { & "$env:SystemRoot\System32\pnputil.exe" @args | Out-Null; $LASTEXITCODE }
+
+function Invoke-Unblock([switch]$Unlocked) {
+    $owned = Test-Owned
+    if ($owned) {
+        $deny = Get-CheckedRegistry $script:PolicyRoot DenyUnspecified
+        if ($deny.Result -eq 'Present' -and (Test-Owned)) {
+            Remove-ItemProperty -LiteralPath $script:PolicyRoot -Name DenyUnspecified -ErrorAction Stop
+        }
+        if ((Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result -ne 'Absent') {
+            throw 'DenyUnspecified still present'
+        }
+    }
+    # Unlocked Off leaves Owned for the locked iteration that may still be arming.
+    if ($Unlocked) { return }
+    if ($owned) {
+        $snap = Get-CheckedRegistry $script:OwnRoot Snapshot
+        if ($snap.Value -is [string[]] -and $snap.Value.Count -gt 0) {
+            try {
+                $removed = $false
+                foreach ($device in (Get-PnpDevice -ErrorAction Stop)) {
+                    if (($device.Problem -eq 'CM_PROB_FAILED_INSTALL' -or $device.ConfigManagerErrorCode -eq 28) -and
+                        $snap.Value -notcontains $device.InstanceId) {
+                        $removed = $true
+                        if ((Invoke-Pnputil /remove-device $device.InstanceId) -ne 0) { Write-LastError "Removal failed for $($device.InstanceId)" }
+                    }
+                }
+                if ($removed -and (Invoke-Pnputil /scan-devices) -ne 0) { Write-LastError 'Device scan failed' }
+            } catch { Write-LastError $_.Exception.Message }
+        }
+        if ($snap.Result -eq 'Present') {
+            Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Snapshot -ErrorAction Stop
+        }
+        Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Owned -ErrorAction Stop
+    }
+    if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign } else { Write-Status unblocked }
+}
+
+function Reconcile([switch]$ForceOff) {
+    $mutex = [Threading.Mutex]::new($false, $script:MutexName)
+    $held = $false
+    try {
+        $seconds = if ($ForceOff) { $script:OffMutexTimeoutSeconds } else { 10 }
+        try { $held = $mutex.WaitOne([timespan]::FromSeconds($seconds)) }
+        catch [Threading.AbandonedMutexException] { $held = $true }
+        if (!$held -and !$ForceOff) {
+            Write-Warning 'USB Shield mutex busy, skipping iteration'
+            return
+        }
+        # A human-requested emergency unblock must remain available when another process holds the mutex.
+        if (!$held) {
+            Write-Warning 'mutex unavailable, proceeding unlocked'
+            try { Invoke-Unblock -Unlocked; return 0 }
+            catch {
+                Write-Warning $_
+                if ((Read-Registry $script:PolicyRoot DenyUnspecified).Result -eq 'Absent') { return 0 }
+                try { if (!(Test-Owned)) { return 0 } } catch { Write-Warning $_ }
+                return 1
+            }
+        }
+        if ($ForceOff -or !(Test-LeaseFresh)) { Invoke-Unblock; return }
+        if (!(Test-Owned)) {
+            if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign; return }
+            [string[]]$ids = @(Get-PnpDevice -ErrorAction Stop | ForEach-Object InstanceId)
+            if (!$ids.Count) { throw 'No device IDs in snapshot' }
+            Write-Verified $script:OwnRoot Snapshot $ids MultiString
+            if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign; return }
+            Write-Verified $script:OwnRoot Owned 1 DWord
+        }
+        $deny = Get-CheckedRegistry $script:PolicyRoot DenyUnspecified
+        if (!(Test-Owned)) { Invoke-Unblock; return }
+        if (!(Test-LeaseFresh)) { Invoke-Unblock; return }
+        if ($deny.Kind -ne 'DWord' -or $deny.Value -ne 1) {
+            Write-Verified $script:PolicyRoot DenyUnspecified 1 DWord
+            $owner = Read-Registry $script:OwnRoot Owned
+            if ($owner.Result -in 'Absent', 'Unknown') {
+                Remove-ItemProperty -LiteralPath $script:PolicyRoot -Name DenyUnspecified -ErrorAction SilentlyContinue
+                if ((Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result -ne 'Absent') {
+                    throw "DenyUnspecified still present after Owned read returned $($owner.Result)"
+                }
+                Write-LastError "Rolled back DenyUnspecified after Owned read returned $($owner.Result)"
+                return
+            }
+        }
+        Write-Status blocked
+    } finally {
+        try { if ($held) { $mutex.ReleaseMutex() } } finally { $mutex.Dispose() }
+    }
+}
+
+function Invoke-Iteration { try { Reconcile } catch { Write-LastError $_.Exception.Message } }
+function Invoke-Off {
+    try {
+        $result = Reconcile -ForceOff
+        if ($null -ne $result) { return $result }
+    } catch { Write-LastError $_.Exception.Message }
+    try {
+        if ((Read-Registry $script:PolicyRoot DenyUnspecified).Result -eq 'Absent' -or !(Test-Owned)) { return 0 }
+    } catch { Write-LastError $_.Exception.Message }
+    return 1
+}
+if ($MyInvocation.InvocationName -ne '.') {
+    if ($Mode -eq 'Off') { exit (Invoke-Off) }
+    elseif ($Mode -eq 'Once') { Invoke-Iteration }
+    else { while ($true) { Invoke-Iteration; Start-Sleep -Seconds 2 } }
+}

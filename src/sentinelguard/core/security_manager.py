@@ -39,10 +39,12 @@ class SecurityManager:
         alarm_manager,
         pin_verifier=None,
         clock=None,
-        on_pin_check=None
+        on_pin_check=None,
+        on_before_disarm=None
     ):
         self.alarm_manager = alarm_manager
         self.on_pin_check = on_pin_check
+        self.on_before_disarm = on_before_disarm
         self.pin_verifier = pin_verifier
         self.clock = clock if clock is not None else time.monotonic
 
@@ -90,6 +92,9 @@ class SecurityManager:
 
         if not self.is_armed:
             return
+
+        if self.on_before_disarm is not None:
+            self.on_before_disarm()  # USB Shield lease sirena/UI'dan once birakilir
 
         self.is_armed = False
         self._alarm_cause = None

@@ -1,4 +1,4 @@
-Describe 'USB Shield startup' {
+﻿Describe 'USB Shield startup' {
     BeforeAll {
         . "$PSScriptRoot\..\..\installer\usbshield\usbshield.ps1"
         $script:OwnRoot = 'TestRegistry:\owner'
@@ -39,7 +39,7 @@ Describe 'USB Shield reconciliation' {
         $script:Lease = "TestRegistry:\lease-$testId"
         $script:LeaseRoot = $script:Lease
         Write-Registry $script:Lease Heartbeat ([datetime]::UtcNow.ToFileTimeUtc()) QWord
-        $script:devices = @([pscustomobject]@{InstanceId='OLD'; ConfigManagerErrorCode=28})
+        $script:devices = @([pscustomobject]@{InstanceId='USB\OLD'; ConfigManagerErrorCode=28})
         Mock Get-PnpDevice { $script:devices }
         Mock Invoke-Pnputil { 0 }
     }
@@ -68,7 +68,7 @@ Describe 'USB Shield reconciliation' {
         $bp = Set-PSBreakpoint -Script $script:shieldFile -Line $line -Action { $script:verified.Add($Name) }
         try { Reconcile } finally { Remove-PSBreakpoint $bp }
         ($script:verified -join ',') | Should -Be 'Snapshot,Owned,DenyUnspecified'
-        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain OLD
+        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
         (Read-Fields $script:OwnRoot).Owned | Should -Be 1
         (Read-Fields $script:PolicyRoot).DenyUnspecified | Should -Be 1
         (Read-Fields $script:OwnRoot).State | Should -Be blocked
@@ -118,20 +118,44 @@ Describe 'USB Shield reconciliation' {
         }
         { Reconcile -ForceOff } | Should -Throw '*unknown*'
         (Read-Fields $script:OwnRoot).Owned | Should -Be 1
-        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain OLD
+        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
         Reconcile -ForceOff
         Assert-Unblocked
     }
 
-    It 'cleans up only newly failed devices and tolerates repeated Off' {
+    It 'removes problem-28 USB/HID devices (even known ones) once, on the blocked-to-unblocked transition' {
         Reconcile
-        $script:devices += [pscustomobject]@{InstanceId='NEW'; ConfigManagerErrorCode=28}
+        $script:devices += [pscustomobject]@{InstanceId='HID\NEW'; ConfigManagerErrorCode=28}
         $script:commands = @()
         Mock Invoke-Pnputil { $script:commands += ($args -join ' '); 0 }
         Reconcile -ForceOff
         Reconcile -ForceOff
         Assert-Unblocked
-        ($script:commands -join ',') | Should -Be '/remove-device NEW,/scan-devices'
+        ($script:commands -join ',') | Should -Be '/remove-device USB\OLD,/remove-device HID\NEW,/scan-devices'
+    }
+
+    It 'leaves non-USB/HID and other problem codes untouched' {
+        $script:devices = @(
+            [pscustomobject]@{InstanceId='PCI\X'; ConfigManagerErrorCode=28},
+            [pscustomobject]@{InstanceId='USB\Y'; ConfigManagerErrorCode=10})
+        Reconcile
+        Reconcile -ForceOff
+        Assert-Unblocked
+        Should -Invoke Invoke-Pnputil -Times 0 -Exactly
+    }
+
+    It 'does nothing while merely armed (no transition)' {
+        Reconcile
+        Reconcile
+        Should -Invoke Invoke-Pnputil -Times 0 -Exactly
+    }
+
+    It 'logs a pnputil failure and still completes the unblock' {
+        Reconcile
+        Mock Invoke-Pnputil { 1 }
+        Reconcile -ForceOff
+        Assert-Unblocked
+        (Read-Fields $script:OwnRoot).LastError | Should -Be 'Device scan failed'
     }
 
     It 'keeps deny when ownership disappears' {
@@ -173,7 +197,7 @@ Describe 'USB Shield reconciliation' {
                 Invoke-Off | Should -Be 0
                 (Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result | Should -Be Absent
                 (Read-Fields $script:OwnRoot).Owned | Should -Be 1
-                (Read-Fields $script:OwnRoot).Snapshot | Should -Contain OLD
+                (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
                 Should -Invoke Get-PnpDevice -Times 1 -Exactly
                 Should -Invoke Invoke-Pnputil -Times 0 -Exactly
                 if ($arm) {
@@ -200,7 +224,7 @@ Describe 'USB Shield reconciliation' {
         Mock Write-Registry { & $script:realWrite $Path $Name $Value $Kind }
         Mock Write-Registry { throw 'write failed' } -ParameterFilter { $Name -eq $script:failedField }
         { Reconcile } | Should -Throw '*write failed*'
-        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain OLD
+        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
         (Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result | Should -Be Absent
         if ($field -eq 'Owned') {
             (Get-CheckedRegistry $script:OwnRoot Owned).Result | Should -Be Absent

@@ -139,9 +139,10 @@ function Invoke-Unblock([switch]$Unlocked) {
         if ($snap.Value -is [string[]] -and $snap.Value.Count -gt 0) {
             try {
                 $removed = $false
-                foreach ($device in (Get-PnpDevice -ErrorAction Stop)) {
+                # Not limited to devices new since arming: a re-plugged known device (same InstanceId) is blocked too.
+                foreach ($device in (Get-PnpDevice -PresentOnly -ErrorAction Stop)) {
                     if (($device.Problem -eq 'CM_PROB_FAILED_INSTALL' -or $device.ConfigManagerErrorCode -eq 28) -and
-                        $snap.Value -notcontains $device.InstanceId) {
+                        $device.InstanceId -match '^(USB|HID)\\') {
                         $removed = $true
                         if ((Invoke-Pnputil /remove-device $device.InstanceId) -ne 0) { Write-LastError "Removal failed for $($device.InstanceId)" }
                     }

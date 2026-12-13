@@ -1,3 +1,21 @@
+Describe 'USB Shield startup' {
+    BeforeAll {
+        . "$PSScriptRoot\..\..\installer\usbshield\usbshield.ps1"
+        $script:OwnRoot = 'TestRegistry:\owner'
+        $script:PolicyRoot = 'TestRegistry:\policy'
+        $script:MutexName = "Local\UsbShield-$([guid]::NewGuid())"
+    }
+    It 'continues forced unblock after startup ACL access is denied' {
+        Mock Get-Item { throw 'ACL denied' } -ParameterFilter { $LiteralPath -eq 'TestRegistry:\' }
+        Mock Write-LastError {}
+        Mock Invoke-Unblock {}
+        Reconcile -ForceOff
+        Reconcile -ForceOff
+        Should -Invoke Write-LastError -Exactly -Times 1 -ParameterFilter { $Message -like '*ACL denied*' }
+        Should -Invoke Invoke-Unblock -Exactly -Times 2
+    }
+}
+
 Describe 'USB Shield reconciliation' {
     BeforeAll {
         $script:shieldFile = (Resolve-Path "$PSScriptRoot\..\..\installer\usbshield\usbshield.ps1").Path
@@ -15,6 +33,8 @@ Describe 'USB Shield reconciliation' {
         $testId = [guid]::NewGuid().ToString()
         $script:PolicyRoot = "TestRegistry:\policy-$testId"
         $script:OwnRoot = "TestRegistry:\owner-$testId"
+        $script:OwnerAclChecked = $false
+        Mock Set-ShieldSecurity {}
         $script:MutexName = "Local\UsbShield-$testId"
         $script:Lease = "TestRegistry:\lease-$testId"
         $script:LeaseRoot = $script:Lease
@@ -22,6 +42,24 @@ Describe 'USB Shield reconciliation' {
         $script:devices = @([pscustomobject]@{InstanceId='OLD'; ConfigManagerErrorCode=28})
         Mock Get-PnpDevice { $script:devices }
         Mock Invoke-Pnputil { 0 }
+    }
+
+    It 'repairs on creation and once on restart with an existing key' {
+        Reconcile
+        Should -Invoke Set-ShieldSecurity -Exactly -Times 1
+        $script:OwnerAclChecked = $false
+        Reconcile
+        Reconcile
+        Should -Invoke Set-ShieldSecurity -Exactly -Times 2
+    }
+
+    It 'logs an ACL failure and still unblocks' {
+        Reconcile
+        $script:OwnerAclChecked = $false
+        Mock Set-ShieldSecurity { throw 'ACL denied' }
+        Reconcile -ForceOff
+        Assert-Unblocked
+        (Read-Fields $script:OwnRoot).LastError | Should -Match 'ACL denied'
     }
 
     It 'writes and verifies the snapshot, ownership and deny in order' {

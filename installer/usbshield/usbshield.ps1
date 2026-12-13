@@ -5,6 +5,26 @@ $script:OwnRoot = 'HKLM:\SOFTWARE\SentinelGuard\UsbShield'
 $script:LeaseRoot = 'HKLM:\SOFTWARE\SentinelGuard\UsbShieldLease'
 $script:MutexName = 'Global\SentinelGuardUsbShield'
 $script:OffMutexTimeoutSeconds = 60
+$script:OwnerAclChecked = $false
+
+function Set-ShieldSecurity($Key) {
+    $acl = [Security.AccessControl.RegistrySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)',
+        [Security.AccessControl.AccessControlSections]'Owner, Access')
+    $Key.SetAccessControl($acl)
+}
+
+function Repair-ShieldSecurity {
+    $key = $null
+    try {
+        $drive, $relative = $script:OwnRoot -split ':\\', 2
+        $base = Get-Item -LiteralPath ("${drive}:\") -ErrorAction Stop
+        $key = $base.OpenSubKey($relative, 'ReadWriteSubTree', [Security.AccessControl.RegistryRights]'ChangePermissions, TakeOwnership')
+        if ($key) { Set-ShieldSecurity $key }
+    } catch {
+        try { Write-LastError "UsbShield ACL repair failed: $($_.Exception.Message)" } catch {}
+    } finally { if ($key) { $key.Dispose() } }
+}
 
 function Test-LeaseFresh {
     try {
@@ -64,7 +84,15 @@ function Write-Registry($Path, $Name, $Value, $Kind) {
         default { throw "Unsupported registry hive $hive" }
     }
     $subkey = if ($prefix) { "$prefix\$relative" } else { $relative }
-    $key = $writableHive.CreateSubKey($subkey)
+    if ($Path -eq $script:OwnRoot) {
+        $key = $writableHive.OpenSubKey($subkey, $true)
+        if (!$key) {
+            $key = $writableHive.CreateSubKey($subkey)
+            Repair-ShieldSecurity
+        }
+    } else {
+        $key = $writableHive.CreateSubKey($subkey)
+    }
     try { $key.SetValue($Name, $Value, $Kind) } finally { $key.Dispose() }
 }
 
@@ -130,6 +158,10 @@ function Invoke-Unblock([switch]$Unlocked) {
 }
 
 function Reconcile([switch]$ForceOff) {
+    if (!$script:OwnerAclChecked) {
+        $script:OwnerAclChecked = $true
+        Repair-ShieldSecurity
+    }
     $mutex = [Threading.Mutex]::new($false, $script:MutexName)
     $held = $false
     try {

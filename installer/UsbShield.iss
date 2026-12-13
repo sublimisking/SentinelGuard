@@ -80,7 +80,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Ignored: String;
+  Ignored, Output: String;
+  Code: Integer;
 begin
   // Otherwise SYSTEM would run scripts from a user-writable folder (/DIR= override).
   if (CurStep = ssInstall) and (CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf}\SentinelGuard\UsbShield')) <> 0) then
@@ -96,8 +97,9 @@ begin
   Check(RunPs('setup-lease.ps1', '-Action Create'), 'setup-lease Create');
   InstallTask(LoopTask, 'UsbShield-Loop.xml');
   InstallTask(OnceTask, 'UsbShield-Once.xml');
-  LoopStarted := True;
-  Run(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN "' + LoopTask + '"');
+  Code := Schtasks('/Run /TN "' + LoopTask + '"', Output);
+  LoopStarted := Code = 0;
+  Log('schtasks /Run Loop: code=' + IntToStr(Code) + ' ' + Output);
 end;
 
 // Setup failed or was cancelled after we stopped the Loop task: restart it so the USB block loop is not left down.

@@ -137,3 +137,66 @@ def test_baseline_fails_once_start_ok(monkeypatch):
     listener.start()
     listener.stop()
     assert got == []
+
+
+def test_retry_deadline_counts_from_failed_scan_end(monkeypatch):
+    listener, got = _listener(
+        monkeypatch, {"USB\\A"}, [OSError("x"), {"USB\\A", "USB\\B"}])
+    listener.RETRY_SECONDS = 1.0
+    t = [100.0]
+    listener._clock = lambda: t[0]
+    real = mod.present_usb_ids
+
+    def slow_fail():
+        t[0] += 2.5  # yavas basarisiz tarama
+        return real()
+
+    monkeypatch.setattr(mod, "present_usb_ids", slow_fail)
+    listener.on_device_change(0, win32con.WM_DEVICECHANGE, 0x0007, 0)
+    listener._rescan_if_needed()
+    assert listener._next_retry == 103.5
+    t[0] = 103.0
+    listener._rescan_if_needed()  # henuz erken
+    assert got == [] and listener._failures == 1
+    t[0] = 103.5
+    listener._rescan_if_needed()
+    listener.process_events()
+    assert got == [("USB_CONNECTED", "USB\\B")]
+
+
+def test_stop_during_retry_wait_is_prompt(monkeypatch):
+    listener, _ = _start_env(monkeypatch, [{"USB\\A"}, OSError("x")])
+    listener.RETRY_SECONDS = 60
+    listener.start()
+    deadline = time.monotonic() + 3
+    while listener._failures == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert listener._failures == 1
+    t0 = time.monotonic()
+    listener.stop()
+    assert time.monotonic() - t0 < 1.0
+    assert listener._thread is None
+
+
+def test_stop_then_start_resets_state(monkeypatch):
+    listener, got = _start_env(
+        monkeypatch, [{"USB\\A"}, {"USB\\A"}, {"USB\\B"}, {"USB\\B"}])
+    listener.start()
+    time.sleep(0.1)
+    listener._failures = 3
+    listener._events.put(("USB_CONNECTED", "STALE"))
+    listener.stop()
+    listener.start()
+    time.sleep(0.1)
+    listener.process_events()
+    listener.stop()
+    assert got == []
+    assert listener._failures == 0
+    assert set(listener._known) == {"usb\\b"}
+
+
+def test_two_removed_ids_one_disconnected_naming_both(monkeypatch):
+    listener, got = _listener(
+        monkeypatch, {"USB\\A", "USB\\B", "USB\\C"}, [{"USB\\A"}])
+    _scan(listener)
+    assert got == [("USB_DISCONNECTED", "USB\\B, USB\\C")]

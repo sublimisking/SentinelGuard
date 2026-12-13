@@ -63,11 +63,12 @@ class USBEventListener:
         self._rescan = threading.Event()
         self._next_retry = 0.0
         self._failures = 0
+        self._clock = time.monotonic
 
     def _rescan_if_needed(self, now=None):
         if not self._rescan.is_set():
             return
-        now = time.monotonic() if now is None else now
+        now = self._clock() if now is None else now
         if now < self._next_retry:
             return
         # Once temizle: tarama sirasinda gelen yeni bildirim kaybolmaz.
@@ -76,7 +77,8 @@ class USBEventListener:
             present = {i.casefold(): i for i in present_usb_ids()}
         except Exception as error:
             self._rescan.set()
-            self._next_retry = now + self.RETRY_SECONDS
+            # Bekleme, basarisiz taramanin BITISINDEN sayilir.
+            self._next_retry = self._clock() + self.RETRY_SECONDS
             self._failures += 1
             if self._failures == 1:
                 print(f"USB tarama hatasi (tekrar denenecek): {error}")

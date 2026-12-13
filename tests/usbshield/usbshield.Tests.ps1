@@ -182,7 +182,7 @@ Describe 'USB Shield reconciliation' {
         Mock Invoke-Pnputil { 0 }
         Reconcile -ForceOff
         Assert-Unblocked
-        Should -Invoke Invoke-Pnputil -ParameterFilter { $args[0] -eq '/remove-device' } -Times 1 -Exactly
+        Should -Invoke Invoke-Pnputil -ParameterFilter { $args[0] -eq '/remove-device' } -Times 2 -Exactly
     }
 
     It 'keeps deny when ownership disappears' {

@@ -76,19 +76,27 @@ def test_invalid_usb_notifications_are_ignored(monkeypatch):
 def _rescan_listener(monkeypatch, known, present_seq):
     received = []
     listener = USBEventListener(lambda t, p: received.append((t, p)))
-    listener._known = set(known)
+    listener._known = None if known is None else {k.casefold() for k in known}
     seq = iter(present_seq)
+
+    def fake():
+        item = next(seq)
+        if isinstance(item, Exception):
+            raise item
+        return set(item)
+
     monkeypatch.setattr(
-        "sentinelguard.monitors.usb_event_listener.present_usb_ids",
-        lambda: set(next(seq)),
+        "sentinelguard.monitors.usb_event_listener.present_usb_ids", fake
     )
+    clock = [0.0]
 
     def change():
         # lparam 0: erken donusten ONCE islenmeli.
         assert listener.on_device_change(
             0, win32con.WM_DEVICECHANGE, 0x0007, 0
         ) == 1
-        listener._rescan_if_needed()
+        clock[0] += 10
+        listener._rescan_if_needed(clock[0])
         listener.process_events()
 
     return listener, received, change
@@ -116,3 +124,72 @@ def test_replugged_id_alerts_again(monkeypatch):
     change()
     change()
     assert received == [("USB_CONNECTED", "USB\\B")] * 2
+
+
+def test_failed_enumeration_stays_pending_then_emits(monkeypatch, capsys):
+    listener, received, _ = _rescan_listener(
+        monkeypatch, {"USB\\A"},
+        [OSError("CR=0x1A"), OSError("CR=0x1A"), {"USB\\A", "USB\\B"}],
+    )
+    listener.on_device_change(0, win32con.WM_DEVICECHANGE, 0x0007, 0)
+    listener._rescan_if_needed(0.0)
+    listener._rescan_if_needed(0.5)   # bekleme suresi icinde: denenmez
+    listener._rescan_if_needed(1.0)   # ikinci hata, tekrar loglanmaz
+    listener._rescan_if_needed(2.0)
+    listener.process_events()
+    assert received == [("USB_CONNECTED", "USB\\B")]
+    assert capsys.readouterr().out.count("USB tarama hatasi") == 1
+
+
+def test_failed_baseline_first_success_emits_nothing(monkeypatch):
+    _, received, change = _rescan_listener(
+        monkeypatch, None, [{"USB\\A"}, {"USB\\A", "USB\\B"}]
+    )
+    change()
+    assert received == []
+    change()
+    assert received == [("USB_CONNECTED", "USB\\B")]
+
+
+def _arrival(listener, monkeypatch, path):
+    monkeypatch.setattr(
+        "sentinelguard.monitors.usb_event_listener."
+        "win32gui_struct.UnpackDEV_BROADCAST",
+        lambda lparam: SimpleNamespace(
+            devicetype=win32con.DBT_DEVTYP_DEVICEINTERFACE, name=path),
+    )
+    listener.on_device_change(
+        0, win32con.WM_DEVICECHANGE, win32con.DBT_DEVICEARRIVAL, 123)
+
+
+def test_arrival_then_rescan_is_one_event(monkeypatch):
+    listener, received, change = _rescan_listener(
+        monkeypatch, {"USB\\A"}, [{"USB\\A", "USB\\VID_1&PID_2\\SER"}]
+    )
+    _arrival(listener, monkeypatch,
+             "\\\\?\\usb#vid_1&pid_2#ser#{a5dcbf10-6530-11d2-901f-00c04fb951ed}")
+    change()
+    assert received == [
+        ("USB_CONNECTED",
+         "\\\\?\\usb#vid_1&pid_2#ser#{a5dcbf10-6530-11d2-901f-00c04fb951ed}")]
+
+
+def test_rescan_then_arrival_is_one_event(monkeypatch):
+    listener, received, change = _rescan_listener(
+        monkeypatch, {"USB\\A"}, [{"USB\\A", "USB\\VID_1&PID_2\\SER"}]
+    )
+    change()
+    _arrival(listener, monkeypatch,
+             "\\\\?\\usb#vid_1&pid_2#ser#{a5dcbf10-6530-11d2-901f-00c04fb951ed}")
+    listener.process_events()
+    assert received == [("USB_CONNECTED", "USB\\VID_1&PID_2\\SER")]
+
+
+def test_composite_device_is_one_event(monkeypatch):
+    _, received, change = _rescan_listener(
+        monkeypatch, {"USB\\A"},
+        [{"USB\\A", "USB\\VID_1&PID_2\\SER",
+          "USB\\VID_1&PID_2&MI_00\\7&1", "USB\\VID_1&PID_2&MI_01\\7&2"}],
+    )
+    change()
+    assert received == [("USB_CONNECTED", "USB\\VID_1&PID_2\\SER")]

@@ -3,6 +3,7 @@
 import ctypes
 import queue
 import threading
+import time
 
 import win32con
 import win32gui
@@ -16,15 +17,32 @@ CM_GETIDLIST_FILTER_PRESENT = 0x100
 
 def present_usb_ids():
     """Takili tum USB devnode ID'leri; kurulumu engellenen/baslamayanlar dahil."""
-    cm = ctypes.windll.cfgmgr32
+    cm = ctypes.WinDLL("cfgmgr32")
+    ulong_p = ctypes.POINTER(ctypes.c_ulong)
+    cm.CM_Get_Device_ID_List_SizeW.argtypes = [
+        ulong_p, ctypes.c_wchar_p, ctypes.c_ulong]
+    cm.CM_Get_Device_ID_List_SizeW.restype = ctypes.c_ulong
+    cm.CM_Get_Device_ID_ListW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+    cm.CM_Get_Device_ID_ListW.restype = ctypes.c_ulong
     flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
     size = ctypes.c_ulong(0)
-    if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags):
-        raise OSError("CM_Get_Device_ID_List_SizeW basarisiz.")
+    cr = cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags)
+    if cr:
+        raise OSError(f"CM_Get_Device_ID_List_SizeW CR=0x{cr:X}")
     buf = ctypes.create_unicode_buffer(size.value)
-    if cm.CM_Get_Device_ID_ListW("USB", buf, size, flags):
-        raise OSError("CM_Get_Device_ID_ListW basarisiz.")
+    cr = cm.CM_Get_Device_ID_ListW("USB", buf, size, flags)
+    if cr:
+        raise OSError(f"CM_Get_Device_ID_ListW CR=0x{cr:X}")
     return {i for i in buf[:].split("\0") if i}
+
+
+def instance_id_from_path(device_path):
+    r"""\\?\USB#VID_x&PID_y#serial#{guid} -> USB\VID_x&PID_y\serial"""
+    path = str(device_path)
+    if path.startswith("\\\\?\\"):
+        path = path[4:]
+    return path.rsplit("#", 1)[0].replace("#", "\\")
 
 
 class USBEventListener:
@@ -47,23 +65,42 @@ class USBEventListener:
         self._stop_event = threading.Event()
         self._ready = threading.Event()
         self._error = None
-        self._known = set()
+        # None: ilk basarili tarama taban listeyi kurana dek (false alarm olmasin).
+        self._known = None
         self._rescan = threading.Event()
+        self._next_retry = 0.0
+        self._scan_failed = False
 
-    def _rescan_if_needed(self):
+    def _rescan_if_needed(self, now=None):
         """Engellenen cihaz arayuz olusturmaz; yalniz devnode listesi degisir.
 
-        Normal cihazda arayuz yolu da gelir -> iki USB_CONNECTED olabilir;
-        alarm zaten aktifse SecurityManager bunu FOLLOWUP sayar, zararsiz.
+        Arayuz-varis yolu ile bu yol ayni thread'de ortak _known (casefold)
+        kullanir; bir takma = en cok bir USB_CONNECTED.
         """
         if not self._rescan.is_set():
             return
+        now = time.monotonic() if now is None else now
+        if now < self._next_retry:
+            return
+        try:
+            present = {i.casefold(): i for i in present_usb_ids()}
+        except Exception as error:
+            # Bayrak kalir; saniyede bir yeniden dene, hatayi bir kez yaz.
+            self._next_retry = now + 1.0
+            if not self._scan_failed:
+                self._scan_failed = True
+                print(f"USB tarama hatasi (tekrar denenecek): {error}")
+            return
+        self._scan_failed = False
         self._rescan.clear()
-        present = present_usb_ids()
-        for instance_id in sorted(present - self._known):
-            self._events.put(("USB_CONNECTED", instance_id))
+        if self._known is not None:
+            new = sorted(k for k in present if k not in self._known)
+            # Bilesik cihazin MI_xx cocuklari ebeveynle ayni takma sayilir.
+            parents = [k for k in new if "&mi_" not in k]
+            if parents:
+                self._events.put(("USB_CONNECTED", present[parents[0]]))
         # Cikanlar da dusulur ki yeniden takilinca tekrar alarm versin.
-        self._known = present
+        self._known = set(present)
 
     def on_device_change(self, hwnd, msg, event, lparam):
 
@@ -102,6 +139,11 @@ class USBEventListener:
 
             if event == win32con.DBT_DEVICEARRIVAL:
                 event_type = "USB_CONNECTED"
+                key = instance_id_from_path(device_path).casefold()
+                if self._known is not None:
+                    if key in self._known:
+                        return 1  # devnode taramasi zaten bildirdi
+                    self._known.add(key)
             else:
                 event_type = "USB_DISCONNECTED"
 
@@ -126,11 +168,14 @@ class USBEventListener:
         self._ready.clear()
         self._error = None
         self._rescan.clear()
+        self._known = None
+        self._next_retry = 0.0
+        self._scan_failed = False
         try:
-            self._known = present_usb_ids()
-        except OSError as error:
+            self._known = {i.casefold() for i in present_usb_ids()}
+        except Exception as error:
             print(f"USB taban listesi alinamadi: {error}")
-            self._known = set()
+            self._rescan.set()  # thread taban listeyi tekrar dener
         self._thread = threading.Thread(
             target=self._run,
             name="SentinelGuardUSBListener",
@@ -155,10 +200,7 @@ class USBEventListener:
                     if not self._stop_event.is_set():
                         raise RuntimeError("USB mesaj dongusu beklenmedik sekilde kapandi.")
                     break
-                try:
-                    self._rescan_if_needed()
-                except OSError as error:
-                    print(f"USB tarama hatasi: {error}")
+                self._rescan_if_needed()
                 self._stop_event.wait(0.01)
         except Exception as error:
             self._error = error

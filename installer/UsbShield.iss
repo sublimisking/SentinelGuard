@@ -1,6 +1,6 @@
 #define MyAppName "SentinelGuard USB Shield"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.8"
+#define MyAppVersion "0.1.9"
 #endif
 
 [Setup]
@@ -17,8 +17,8 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
-OutputDir=..\release
-OutputBaseFilename=SentinelGuard-UsbShield-v{#MyAppVersion}-Setup
+OutputDir=..\build\usbshield
+OutputBaseFilename=UsbShieldInstaller
 Compression=lzma2
 SolidCompression=yes
 

@@ -16,6 +16,10 @@ if (-not (Test-Path $iscc)) { throw "ISCC bulunamadi: $iscc" }
 & $python -m PyInstaller SentinelGuard.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller basarisiz (cikis kodu $LASTEXITCODE)." }
 
+# USB Shield kurulumu ana kurulumun icine gomulur (PyInstaller --clean build\ klasorunu sildigi icin ondan sonra).
+& $iscc "/DMyAppVersion=$version" (Join-Path $root 'installer\UsbShield.iss')
+if ($LASTEXITCODE -ne 0) { throw "ISCC (UsbShield) basarisiz (cikis kodu $LASTEXITCODE)." }
+
 & $iscc "/DMyAppVersion=$version" (Join-Path $root 'installer\SentinelGuard.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC basarisiz (cikis kodu $LASTEXITCODE)." }
 

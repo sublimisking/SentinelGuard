@@ -1,7 +1,7 @@
 ﻿
 #define MyAppName "SentinelGuard"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.8"
+#define MyAppVersion "0.1.9"
 #endif
 #define MyAppExeName "SentinelGuard.exe"
 
@@ -45,9 +45,12 @@ turkish.LaunchApp=SentinelGuard'ı başlat
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
+Name: "usbshield"; Description: "USB Shield (optional, asks for administrator approval)"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
 
 [Files]
 Source: "..\dist\SentinelGuard\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; USB Shield: secildiyse ya da zaten kuruluysa (otomatik guncelleme dahil) yuklenir.
+Source: "..\build\usbshield\UsbShieldInstaller.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: ShieldWanted
 
 [Icons]
 Name: "{group}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"
@@ -57,3 +60,16 @@ Name: "{userdesktop}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"; Tasks: d
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 ; Otomatik guncelleme sessiz kurar; bitince uygulamayi tekrar ac.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
+; Yonetici onayi (UAC) ister; 64-bit Program Files'a yazdigi icin ayri, yukseltilmis surec.
+Filename: "{tmp}\UsbShieldInstaller.exe"; Parameters: "/SILENT /SUPPRESSMSGBOXES"; Verb: runas; Flags: shellexec waituntilterminated; Check: ShieldWanted; StatusMsg: "Installing USB Shield..."
+
+[Code]
+function ShieldInstalled: Boolean;
+begin
+  Result := FileExists(GetEnv('ProgramW6432') + '\SentinelGuard\UsbShield\usbshield.ps1');
+end;
+
+function ShieldWanted: Boolean;
+begin
+  Result := WizardIsTaskSelected('usbshield') or ShieldInstalled;
+end;

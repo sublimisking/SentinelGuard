@@ -1,11 +1,30 @@
 """USB bildirimlerini Tk mesaj dongusunden ayri bir thread uzerinde dinler."""
 
+import ctypes
 import queue
 import threading
 
 import win32con
 import win32gui
 import win32gui_struct
+
+
+DBT_DEVNODES_CHANGED = 0x0007
+CM_GETIDLIST_FILTER_ENUMERATOR = 0x1
+CM_GETIDLIST_FILTER_PRESENT = 0x100
+
+
+def present_usb_ids():
+    """Takili tum USB devnode ID'leri; kurulumu engellenen/baslamayanlar dahil."""
+    cm = ctypes.windll.cfgmgr32
+    flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
+    size = ctypes.c_ulong(0)
+    if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags):
+        raise OSError("CM_Get_Device_ID_List_SizeW basarisiz.")
+    buf = ctypes.create_unicode_buffer(size.value)
+    if cm.CM_Get_Device_ID_ListW("USB", buf, size, flags):
+        raise OSError("CM_Get_Device_ID_ListW basarisiz.")
+    return {i for i in buf[:].split("\0") if i}
 
 
 class USBEventListener:
@@ -28,8 +47,30 @@ class USBEventListener:
         self._stop_event = threading.Event()
         self._ready = threading.Event()
         self._error = None
+        self._known = set()
+        self._rescan = threading.Event()
+
+    def _rescan_if_needed(self):
+        """Engellenen cihaz arayuz olusturmaz; yalniz devnode listesi degisir.
+
+        Normal cihazda arayuz yolu da gelir -> iki USB_CONNECTED olabilir;
+        alarm zaten aktifse SecurityManager bunu FOLLOWUP sayar, zararsiz.
+        """
+        if not self._rescan.is_set():
+            return
+        self._rescan.clear()
+        present = present_usb_ids()
+        for instance_id in sorted(present - self._known):
+            self._events.put(("USB_CONNECTED", instance_id))
+        # Cikanlar da dusulur ki yeniden takilinca tekrar alarm versin.
+        self._known = present
 
     def on_device_change(self, hwnd, msg, event, lparam):
+
+        # lparam 0 gelir; agir isi burada yapma, sadece yeniden tarama iste.
+        if event == DBT_DEVNODES_CHANGED:
+            self._rescan.set()
+            return 1
 
         if event not in (
             win32con.DBT_DEVICEARRIVAL,
@@ -84,6 +125,12 @@ class USBEventListener:
         self._stop_event.clear()
         self._ready.clear()
         self._error = None
+        self._rescan.clear()
+        try:
+            self._known = present_usb_ids()
+        except OSError as error:
+            print(f"USB taban listesi alinamadi: {error}")
+            self._known = set()
         self._thread = threading.Thread(
             target=self._run,
             name="SentinelGuardUSBListener",
@@ -108,6 +155,10 @@ class USBEventListener:
                     if not self._stop_event.is_set():
                         raise RuntimeError("USB mesaj dongusu beklenmedik sekilde kapandi.")
                     break
+                try:
+                    self._rescan_if_needed()
+                except OSError as error:
+                    print(f"USB tarama hatasi: {error}")
                 self._stop_event.wait(0.01)
         except Exception as error:
             self._error = error

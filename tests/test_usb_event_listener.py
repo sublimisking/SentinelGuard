@@ -71,3 +71,48 @@ def test_invalid_usb_notifications_are_ignored(monkeypatch):
     assert result == 1
     listener.process_events()
     assert received_events == []
+
+
+def _rescan_listener(monkeypatch, known, present_seq):
+    received = []
+    listener = USBEventListener(lambda t, p: received.append((t, p)))
+    listener._known = set(known)
+    seq = iter(present_seq)
+    monkeypatch.setattr(
+        "sentinelguard.monitors.usb_event_listener.present_usb_ids",
+        lambda: set(next(seq)),
+    )
+
+    def change():
+        # lparam 0: erken donusten ONCE islenmeli.
+        assert listener.on_device_change(
+            0, win32con.WM_DEVICECHANGE, 0x0007, 0
+        ) == 1
+        listener._rescan_if_needed()
+        listener.process_events()
+
+    return listener, received, change
+
+
+def test_devnodes_changed_new_id_queues_one_event(monkeypatch):
+    _, received, change = _rescan_listener(
+        monkeypatch, {"USB\\A"}, [{"USB\\A", "USB\\VID_09DA&PID_000A\\1"}]
+    )
+    change()
+    assert received == [("USB_CONNECTED", "USB\\VID_09DA&PID_000A\\1")]
+
+
+def test_devnodes_changed_without_new_id_is_silent(monkeypatch):
+    _, received, change = _rescan_listener(monkeypatch, {"USB\\A"}, [{"USB\\A"}])
+    change()
+    assert received == []
+
+
+def test_replugged_id_alerts_again(monkeypatch):
+    _, received, change = _rescan_listener(
+        monkeypatch, {"USB\\A"}, [{"USB\\A", "USB\\B"}, {"USB\\A"}, {"USB\\A", "USB\\B"}]
+    )
+    change()
+    change()
+    change()
+    assert received == [("USB_CONNECTED", "USB\\B")] * 2

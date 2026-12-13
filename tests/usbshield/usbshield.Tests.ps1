@@ -1,4 +1,4 @@
-﻿Describe 'USB Shield startup' {
+Describe 'USB Shield startup' {
     BeforeAll {
         . "$PSScriptRoot\..\..\installer\usbshield\usbshield.ps1"
         $script:OwnRoot = 'TestRegistry:\owner'
@@ -123,22 +123,34 @@ Describe 'USB Shield reconciliation' {
         Assert-Unblocked
     }
 
-    It 'removes problem-28 USB/HID devices (even known ones) once, on the blocked-to-unblocked transition' {
+    It 'takes the arm-time snapshot of present devices only' {
         Reconcile
-        $script:devices += [pscustomobject]@{InstanceId='HID\NEW'; ConfigManagerErrorCode=28}
+        Should -Invoke Get-PnpDevice -ParameterFilter { $PresentOnly } -Times 1 -Exactly
+    }
+
+    It 'leaves devices that were present at arm untouched, even with problem 28' {
+        Reconcile
+        Reconcile -ForceOff
+        Assert-Unblocked
+        Should -Invoke Invoke-Pnputil -Times 0 -Exactly
+    }
+
+    It 'removes a problem-28 USB/HID device new since arm with one scan, once' {
+        Reconcile
+        $script:devices += [pscustomobject]@{InstanceId='hid\new'; ConfigManagerErrorCode=28}
         $script:commands = @()
         Mock Invoke-Pnputil { $script:commands += ($args -join ' '); 0 }
         Reconcile -ForceOff
         Reconcile -ForceOff
         Assert-Unblocked
-        ($script:commands -join ',') | Should -Be '/remove-device USB\OLD,/remove-device HID\NEW,/scan-devices'
+        ($script:commands -join ',') | Should -Be '/remove-device hid\new,/scan-devices'
+        Should -Invoke Get-PnpDevice -ParameterFilter { $PresentOnly } -Times 2 -Exactly
     }
 
-    It 'leaves non-USB/HID and other problem codes untouched' {
-        $script:devices = @(
-            [pscustomobject]@{InstanceId='PCI\X'; ConfigManagerErrorCode=28},
-            [pscustomobject]@{InstanceId='USB\Y'; ConfigManagerErrorCode=10})
+    It 'leaves new non-USB/HID devices and other problem codes untouched' {
         Reconcile
+        $script:devices += [pscustomobject]@{InstanceId='PCI\X'; ConfigManagerErrorCode=28}
+        $script:devices += [pscustomobject]@{InstanceId='USB\Y'; ConfigManagerErrorCode=10}
         Reconcile -ForceOff
         Assert-Unblocked
         Should -Invoke Invoke-Pnputil -Times 0 -Exactly
@@ -150,12 +162,27 @@ Describe 'USB Shield reconciliation' {
         Should -Invoke Invoke-Pnputil -Times 0 -Exactly
     }
 
-    It 'logs a pnputil failure and still completes the unblock' {
+    It 'treats pnputil 3010 as success and notes the reboot' {
         Reconcile
-        Mock Invoke-Pnputil { 1 }
+        $script:devices += [pscustomobject]@{InstanceId='USB\NEW'; ConfigManagerErrorCode=28}
+        Mock Invoke-Pnputil { 3010 }
         Reconcile -ForceOff
         Assert-Unblocked
-        (Read-Fields $script:OwnRoot).LastError | Should -Be 'Device scan failed'
+        (Read-Fields $script:OwnRoot).LastError | Should -Match 'Reboot required'
+    }
+
+    It 'keeps the snapshot after a failed removal, reports both errors and retries on the next Off' {
+        Reconcile
+        $script:devices += [pscustomobject]@{InstanceId='USB\NEW'; ConfigManagerErrorCode=28}
+        Mock Invoke-Pnputil { 1 }
+        Reconcile -ForceOff
+        (Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result | Should -Be Absent
+        (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
+        (Read-Fields $script:OwnRoot).LastError | Should -Match 'Removal failed for USB\\NEW.*Device scan failed'
+        Mock Invoke-Pnputil { 0 }
+        Reconcile -ForceOff
+        Assert-Unblocked
+        Should -Invoke Invoke-Pnputil -ParameterFilter { $args[0] -eq '/remove-device' } -Times 1 -Exactly
     }
 
     It 'keeps deny when ownership disappears' {
@@ -180,7 +207,7 @@ Describe 'USB Shield reconciliation' {
         $script:OffMutexTimeoutSeconds = 1
         if ($off) {
             Reconcile
-            $script:devices += [pscustomobject]@{InstanceId='NEW'; ConfigManagerErrorCode=28}
+            $script:devices += [pscustomobject]@{InstanceId='USB\NEW'; ConfigManagerErrorCode=28}
         }
         $holder = [powershell]::Create()
         $ready = [Threading.ManualResetEventSlim]::new()
@@ -198,8 +225,8 @@ Describe 'USB Shield reconciliation' {
                 (Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result | Should -Be Absent
                 (Read-Fields $script:OwnRoot).Owned | Should -Be 1
                 (Read-Fields $script:OwnRoot).Snapshot | Should -Contain 'USB\OLD'
-                Should -Invoke Get-PnpDevice -Times 1 -Exactly
-                Should -Invoke Invoke-Pnputil -Times 0 -Exactly
+                Should -Invoke Get-PnpDevice -Times 2 -Exactly
+                Should -Invoke Invoke-Pnputil -Times 2 -Exactly
                 if ($arm) {
                     # Model the mutex holder finishing its pending deny write after Off returns.
                     Write-Verified $script:PolicyRoot DenyUnspecified 1 DWord
@@ -215,7 +242,7 @@ Describe 'USB Shield reconciliation' {
             Remove-Item $script:Lease
             Invoke-Iteration
             Assert-Unblocked
-            Should -Invoke Invoke-Pnputil -Times 2 -Exactly
+            Should -Invoke Invoke-Pnputil -Times 4 -Exactly
         }
     }
 
@@ -246,9 +273,12 @@ Describe 'USB Shield reconciliation' {
                 Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Owned -ErrorAction Stop
             }
         }
+        $script:calls = 0
+        Mock Get-PnpDevice { $script:calls++; if ($script:calls -eq 1) { $script:devices } else { $script:devices + [pscustomobject]@{InstanceId='USB\NEW'; ConfigManagerErrorCode=28} } }
         Reconcile
         (Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result | Should -Be Absent
         (Read-Fields $script:OwnRoot).LastError | Should -Match 'Rolled back DenyUnspecified'
+        Should -Invoke Invoke-Pnputil -ParameterFilter { $args[0] -eq '/remove-device' } -Times 1 -Exactly
     }
 
     It 'returns success when status writing fails after unblock' {

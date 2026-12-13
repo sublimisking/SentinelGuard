@@ -121,6 +121,33 @@ function Test-Owned {
 
 function Invoke-Pnputil { & "$env:SystemRoot\System32\pnputil.exe" @args | Out-Null; $LASTEXITCODE }
 
+# Devices that appeared while blocked and failed install (problem 28) stay broken after the policy is lifted.
+# Only USB/HID devices present now but absent at arm time are touched. Never throws; $false = retry later.
+function Restore-BlockedDevices {
+    try {
+        $snap = Get-CheckedRegistry $script:OwnRoot Snapshot
+        if ($snap.Value -isnot [string[]] -or !$snap.Value.Count) { return $true }
+        if ((Get-CheckedRegistry $script:PolicyRoot DenyUnspecified).Result -ne 'Absent') { return $true }
+        $ok = $true; $errors = @(); $removed = $false
+        foreach ($device in (Get-PnpDevice -PresentOnly -ErrorAction Stop)) {
+            if (($device.Problem -eq 'CM_PROB_FAILED_INSTALL' -or $device.ConfigManagerErrorCode -eq 28) -and
+                $device.InstanceId -match '^(USB|HID)\\' -and $snap.Value -notcontains $device.InstanceId) {
+                $removed = $true
+                $code = Invoke-Pnputil /remove-device $device.InstanceId
+                if ($code -eq 3010) { $errors += "Reboot required after removing $($device.InstanceId)" }
+                elseif ($code -ne 0) { $ok = $false; $errors += "Removal failed for $($device.InstanceId) ($code)" }
+            }
+        }
+        if ($removed) {
+            $code = Invoke-Pnputil /scan-devices
+            if ($code -eq 3010) { $errors += 'Reboot required after device scan' }
+            elseif ($code -ne 0) { $ok = $false; $errors += "Device scan failed ($code)" }
+        }
+        if ($errors) { Write-LastError ($errors -join '; ') }
+        return $ok
+    } catch { Write-LastError $_.Exception.Message; return $false }
+}
+
 function Invoke-Unblock([switch]$Unlocked) {
     $owned = Test-Owned
     if ($owned) {
@@ -132,27 +159,14 @@ function Invoke-Unblock([switch]$Unlocked) {
             throw 'DenyUnspecified still present'
         }
     }
+    $recovered = Restore-BlockedDevices
     # Unlocked Off leaves Owned for the locked iteration that may still be arming.
     if ($Unlocked) { return }
+    # A failed recovery keeps the snapshot (without Owned) so the next unblock retries; the next arm replaces it.
+    if ($recovered -and (Get-CheckedRegistry $script:OwnRoot Snapshot).Result -eq 'Present') {
+        Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Snapshot -ErrorAction Stop
+    }
     if ($owned) {
-        $snap = Get-CheckedRegistry $script:OwnRoot Snapshot
-        if ($snap.Value -is [string[]] -and $snap.Value.Count -gt 0) {
-            try {
-                $removed = $false
-                # Not limited to devices new since arming: a re-plugged known device (same InstanceId) is blocked too.
-                foreach ($device in (Get-PnpDevice -PresentOnly -ErrorAction Stop)) {
-                    if (($device.Problem -eq 'CM_PROB_FAILED_INSTALL' -or $device.ConfigManagerErrorCode -eq 28) -and
-                        $device.InstanceId -match '^(USB|HID)\\') {
-                        $removed = $true
-                        if ((Invoke-Pnputil /remove-device $device.InstanceId) -ne 0) { Write-LastError "Removal failed for $($device.InstanceId)" }
-                    }
-                }
-                if ($removed -and (Invoke-Pnputil /scan-devices) -ne 0) { Write-LastError 'Device scan failed' }
-            } catch { Write-LastError $_.Exception.Message }
-        }
-        if ($snap.Result -eq 'Present') {
-            Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Snapshot -ErrorAction Stop
-        }
         Remove-ItemProperty -LiteralPath $script:OwnRoot -Name Owned -ErrorAction Stop
     }
     if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign } else { Write-Status unblocked }
@@ -187,7 +201,7 @@ function Reconcile([switch]$ForceOff) {
         if ($ForceOff -or !(Test-LeaseFresh)) { Invoke-Unblock; return }
         if (!(Test-Owned)) {
             if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign; return }
-            [string[]]$ids = @(Get-PnpDevice -ErrorAction Stop | ForEach-Object InstanceId)
+            [string[]]$ids = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | ForEach-Object InstanceId)
             if (!$ids.Count) { throw 'No device IDs in snapshot' }
             Write-Verified $script:OwnRoot Snapshot $ids MultiString
             if ((Get-CheckedRegistry $script:PolicyRoot).HasPolicy) { Write-Status foreign; return }
@@ -205,6 +219,7 @@ function Reconcile([switch]$ForceOff) {
                     throw "DenyUnspecified still present after Owned read returned $($owner.Result)"
                 }
                 Write-LastError "Rolled back DenyUnspecified after Owned read returned $($owner.Result)"
+                Restore-BlockedDevices | Out-Null
                 return
             }
         }

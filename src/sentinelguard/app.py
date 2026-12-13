@@ -10,7 +10,7 @@ import winsound
 from tkinter import messagebox
 
 from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
-from sentinelguard.core import alarm_sounds, i18n, protection_state
+from sentinelguard.core import alarm_sounds, i18n, protection_state, usb_shield
 from sentinelguard.core.i18n import t, t_stored
 from sentinelguard.core.camera_capture import (
     CameraCapture,
@@ -137,6 +137,7 @@ class SentinelGuardApp:
             pin_verifier=self._verify_pin,
             clock=clock,
             on_pin_check=self.check_pin_timeout,
+            on_before_disarm=self._release_usb_shield,
         )
         self.pin_window = PinWindow(
             root,
@@ -191,6 +192,7 @@ class SentinelGuardApp:
         self.arm_button = self.main_window.arm_button
 
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self._release_usb_shield()  # restore_protection silahlanirsa tick yeniler
         root.after(50, self.tick)
         # PIN kurulumu main.py'de zaten bitti; ana pencere kurulduktan sonra goster.
         root.after(600, self._maybe_show_whats_new)
@@ -665,7 +667,27 @@ class SentinelGuardApp:
                 t_stored("event.protection_state_write_failed"),
             )
 
+    def _usb_shield_error(self, error):
+        self._log_event(
+            "USB_SHIELD_LEASE_FAILED", "system", t_stored("event.usb_shield_lease_failed"),
+        )
+
+    def _release_usb_shield(self):
+        usb_shield.release(on_error=self._usb_shield_error)
+
     def activate_protection(self, *, restoring=False):
+        try:
+            self._activate_protection(restoring=restoring)
+        except Exception:
+            # Supheli durumda lease taze kalmasin: birak ve silahlanmayi geri al.
+            self._release_usb_shield()
+            try:
+                self.security_manager.disarm()
+            except Exception as cleanup_error:
+                print(f"Koruma kapatılırken hata: {cleanup_error}")
+            raise
+
+    def _activate_protection(self, *, restoring=False):
         if getattr(self, "_preview", None):
             try:
                 winsound.PlaySound(None, 0)
@@ -693,6 +715,7 @@ class SentinelGuardApp:
             self._log_event("ARM_FAILED", "system", t_stored("event.arm_failed"))
             self._unlock_pin_record()
             self.stop_monitors()
+            self._release_usb_shield()
             try:
                 self.security_manager.disarm()
             except Exception as cleanup_error:
@@ -865,6 +888,7 @@ class SentinelGuardApp:
             if deadline is not None and time.monotonic() >= deadline:
                 self._finish_summary(False)
             if self.security_manager.is_armed:
+                usb_shield.renew(on_error=self._usb_shield_error)
                 for name in ("usb", "power", "input", "motion"):
                     if self.sensor_health.get(name) in WATCHING:
                         if name in ("input", "motion") and getattr(self, "summary_window", None) is not None:
@@ -921,6 +945,7 @@ class SentinelGuardApp:
                 window.destroy()
             except Exception as error:
                 print(f"Özet penceresi kapatılamadı: {error}")
+        self._release_usb_shield()
         self._save_protection_state(False)
         self._log_event("DISARMED", "system", t_stored("event.disarmed"))
         self._unlock_pin_record()
@@ -957,6 +982,7 @@ class SentinelGuardApp:
             self.arming_after_id = None
 
         self.closed = True
+        self._release_usb_shield()
         self.stop_monitors()
 
         if self._audio_dialog_is_open():

@@ -54,6 +54,7 @@
   "event.update_started": "Update {tag} gestartet",
   "event.protection_state_corrupt": "Vorheriger Schutzstatus konnte nicht gelesen werden",
   "event.protection_state_write_failed": "Schutzstatus konnte nicht gespeichert werden",
+  "event.usb_shield_lease_failed": "USB-Schild-Lease konnte nicht aktualisiert werden",
   "event.arm_failed": "Schutz konnte nicht gestartet werden",
   "event.armed": "Schutz aktiviert",
   "event.protection_restored": "Schutz aus der vorherigen Sitzung wiederhergestellt",

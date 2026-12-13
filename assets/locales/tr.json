@@ -54,6 +54,7 @@
   "event.update_started": "{tag} güncellemesi başlatıldı",
   "event.protection_state_corrupt": "Önceki koruma durumu okunamadı",
   "event.protection_state_write_failed": "Koruma durumu kaydedilemedi",
+  "event.usb_shield_lease_failed": "USB Kalkanı lease dosyası güncellenemedi",
   "event.arm_failed": "Koruma başlatılamadı",
   "event.armed": "Koruma etkinleştirildi",
   "event.protection_restored": "Koruma önceki oturumdan geri yüklendi",

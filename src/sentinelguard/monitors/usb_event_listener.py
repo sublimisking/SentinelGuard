@@ -1,24 +1,55 @@
 """USB bildirimlerini Tk mesaj dongusunden ayri bir thread uzerinde dinler."""
 
+import ctypes
 import queue
 import threading
+import time
 
 import win32con
 import win32gui
-import win32gui_struct
+
+
+DBT_DEVNODES_CHANGED = 0x0007
+CM_GETIDLIST_FILTER_ENUMERATOR = 0x1
+CM_GETIDLIST_FILTER_PRESENT = 0x100
+
+
+def present_usb_ids():
+    """Takili tum USB devnode ID'leri; kurulumu engellenen/baslamayanlar dahil."""
+    cm = ctypes.WinDLL("cfgmgr32")
+    ulong_p = ctypes.POINTER(ctypes.c_ulong)
+    cm.CM_Get_Device_ID_List_SizeW.argtypes = [
+        ulong_p, ctypes.c_wchar_p, ctypes.c_ulong]
+    cm.CM_Get_Device_ID_List_SizeW.restype = ctypes.c_ulong
+    cm.CM_Get_Device_ID_ListW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+    cm.CM_Get_Device_ID_ListW.restype = ctypes.c_ulong
+    flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
+    size = ctypes.c_ulong(0)
+    cr = cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags)
+    if cr:
+        raise OSError(f"CM_Get_Device_ID_List_SizeW CR=0x{cr:X}")
+    buf = ctypes.create_unicode_buffer(size.value)
+    cr = cm.CM_Get_Device_ID_ListW("USB", buf, size, flags)
+    if cr:
+        raise OSError(f"CM_Get_Device_ID_ListW CR=0x{cr:X}")
+    return {i for i in buf[:].split("\0") if i}
 
 
 class USBEventListener:
+    """Tek olay uretici: devnode listesinin anlik goruntu farki.
 
-    USB_DEVICE_GUID = (
-        "{A5DCBF10-6530-11D2-901F-00C04FB951ED}"
-    )
+    Engellenen cihaz arayuz olusturmaz; yalniz DBT_DEVNODES_CHANGED gelir.
+    start()/stop() yalnizca ana thread'den cagrilir (USBMonitor).
+    """
+
+    RETRY_SECONDS = 1.0
+    BASELINE_DELAY = 0.2
+    MAX_SCAN_FAILURES = 5
 
     def __init__(self, callback):
         self.callback = callback
         self.hwnd = None
-        self.notification_handle = None
-
         self.class_name = (
             f"SentinelGuardUSBListener_{id(self)}"
         )
@@ -28,49 +59,45 @@ class USBEventListener:
         self._stop_event = threading.Event()
         self._ready = threading.Event()
         self._error = None
+        self._known = {}  # casefold ID -> orijinal ID
+        self._rescan = threading.Event()
+        self._next_retry = 0.0
+        self._failures = 0
+        self._clock = time.monotonic
+
+    def _rescan_if_needed(self, now=None):
+        if not self._rescan.is_set():
+            return
+        now = self._clock() if now is None else now
+        if now < self._next_retry:
+            return
+        # Once temizle: tarama sirasinda gelen yeni bildirim kaybolmaz.
+        self._rescan.clear()
+        try:
+            present = {i.casefold(): i for i in present_usb_ids()}
+        except Exception as error:
+            self._rescan.set()
+            # Bekleme, basarisiz taramanin BITISINDEN sayilir.
+            self._next_retry = self._clock() + self.RETRY_SECONDS
+            self._failures += 1
+            if self._failures == 1:
+                print(f"USB tarama hatasi (tekrar denenecek): {error}")
+            if self._failures >= self.MAX_SCAN_FAILURES:
+                raise RuntimeError("USB taramasi surekli basarisiz.") from error
+            return
+        self._failures = 0
+        new = sorted(present[k] for k in present.keys() - self._known.keys())
+        gone = sorted(self._known[k] for k in self._known.keys() - present.keys())
+        self._known = present
+        if new:
+            self._events.put(("USB_CONNECTED", ", ".join(new)))
+        if gone:
+            self._events.put(("USB_DISCONNECTED", ", ".join(gone)))
 
     def on_device_change(self, hwnd, msg, event, lparam):
-
-        if event not in (
-            win32con.DBT_DEVICEARRIVAL,
-            win32con.DBT_DEVICEREMOVECOMPLETE
-        ):
-            return 1
-
-        if not lparam:
-            return 1
-
-        try:
-            info = win32gui_struct.UnpackDEV_BROADCAST(
-                lparam
-            )
-
-            if info is None:
-                return 1
-
-            if info.devicetype != (
-                win32con.DBT_DEVTYP_DEVICEINTERFACE
-            ):
-                return 1
-
-            device_path = getattr(info, "name", None)
-
-            if not device_path:
-                print("USB bildirimi: Cihaz yolu okunamadi.")
-                return 1
-
-            if event == win32con.DBT_DEVICEARRIVAL:
-                event_type = "USB_CONNECTED"
-            else:
-                event_type = "USB_DISCONNECTED"
-
-            # Windows callback'i icinde alarm veya arayuz kodu calistirma.
-            if not self._stop_event.is_set():
-                self._events.put((event_type, str(device_path)))
-
-        except Exception as error:
-            print(f"USB bildirim hatasi: {error}")
-
+        # lparam 0 gelir; agir isi burada yapma, sadece yeniden tarama iste.
+        if event == DBT_DEVNODES_CHANGED:
+            self._rescan.set()
         return 1
 
     def start(self):
@@ -84,6 +111,18 @@ class USBEventListener:
         self._stop_event.clear()
         self._ready.clear()
         self._error = None
+        self._next_retry = 0.0
+        self._failures = 0
+        for attempt in range(3):
+            try:
+                self._known = {i.casefold(): i for i in present_usb_ids()}
+                break
+            except Exception as error:
+                if attempt == 2:
+                    raise RuntimeError("USB taban listesi alinamadi.") from error
+                time.sleep(self.BASELINE_DELAY)
+        # Pencere olusunca ilk dongu bir kez fark alir: taban-pencere boslugu kapanir.
+        self._rescan.set()
         self._thread = threading.Thread(
             target=self._run,
             name="SentinelGuardUSBListener",
@@ -108,6 +147,7 @@ class USBEventListener:
                     if not self._stop_event.is_set():
                         raise RuntimeError("USB mesaj dongusu beklenmedik sekilde kapandi.")
                     break
+                self._rescan_if_needed()
                 self._stop_event.wait(0.01)
         except Exception as error:
             self._error = error
@@ -138,20 +178,6 @@ class USBEventListener:
                 win32con.WS_CAPTION,
                 0, 0, 0, 0,
                 0, 0, 0, None
-            )
-
-            device_filter = (
-                win32gui_struct.PackDEV_BROADCAST_DEVICEINTERFACE(
-                    self.USB_DEVICE_GUID
-                )
-            )
-
-            self.notification_handle = (
-                win32gui.RegisterDeviceNotification(
-                    self.hwnd,
-                    device_filter,
-                    win32con.DEVICE_NOTIFY_WINDOW_HANDLE
-                )
             )
 
         except Exception:
@@ -195,12 +221,6 @@ class USBEventListener:
         self._clear_events()
 
     def _destroy_window(self):
-        if self.notification_handle is not None:
-            win32gui.UnregisterDeviceNotification(
-                self.notification_handle
-            )
-            self.notification_handle = None
-
         if self.hwnd is not None:
             win32gui.DestroyWindow(self.hwnd)
             self.hwnd = None

@@ -54,6 +54,7 @@
   "event.update_started": "{tag} update started",
   "event.protection_state_corrupt": "Previous protection state could not be read",
   "event.protection_state_write_failed": "Protection state could not be saved",
+  "event.usb_shield_lease_failed": "USB Shield lease could not be updated",
   "event.arm_failed": "Protection could not be started",
   "event.armed": "Protection enabled",
   "event.protection_restored": "Protection restored from the previous session",

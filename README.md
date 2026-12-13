@@ -30,6 +30,11 @@ If the camera cannot be opened, check Windows Settings > Privacy & security > Ca
 ## Installation
 Download the latest `SentinelGuard-vX.Y.Z-Setup.exe` from the [Releases](https://github.com/sublimisking/SentinelGuard/releases) page, run it, then configure your alarm speaker and security PIN.
 
+## USB Shield (optional, requires admin)
+Install `SentinelGuard-UsbShield-vX.Y.Z-Setup.exe` separately. While armed, DenyUnspecified blocks driver installation for any new hardware, including Bluetooth devices and monitors. Already installed devices keep working.
+
+The app renews a shared registry heartbeat every five seconds. Any interactive account can keep the block active or release it. The lease expires after 30 seconds without renewal. The block normally lifts within about 30 seconds after expiry, or up to about 90 seconds if the Loop task is down and the watchdog is running. For immediate recovery, use “USB Shield - Emergency unblock” in the Start menu and approve the administrator prompt. Use “Re-enable” to restart protection.
+
 ## Important
 SentinelGuard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
 

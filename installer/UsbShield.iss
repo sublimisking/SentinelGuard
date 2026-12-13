@@ -14,6 +14,7 @@ UsePreviousAppDir=no
 DefaultGroupName=SentinelGuard
 DisableDirPage=yes
 PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 OutputDir=..\release
@@ -53,21 +54,10 @@ begin
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\' + Script) + '" ' + Args);
 end;
 
-procedure InstallTask(const Name, Template: String);
-var
-  A: AnsiString;
-  S, T, Tmp: String;
+procedure InstallTask(const Name, XmlFile: String);
 begin
-  if not LoadStringFromFile(ExpandConstant('{app}\' + Template), A) then RaiseException('Cannot read ' + Template);
-  S := ExpandConstant('{app}\usbshield.ps1');
-  StringChangeEx(S, '&', '&amp;', True);
-  StringChangeEx(S, '<', '&lt;', True);
-  StringChangeEx(S, '>', '&gt;', True);
-  T := String(A);
-  StringChangeEx(T, '@@SHIELD@@', S, True);
-  Tmp := ExpandConstant('{app}\' + Template);
-  if not SaveStringsToUTF8File(Tmp, [T], False) then RaiseException('Cannot write ' + Tmp);
-  Check(Run(ExpandConstant('{sys}\schtasks.exe'), '/Create /TN "' + Name + '" /XML "' + Tmp + '" /F'), 'schtasks /Create');
+  Check(Run(ExpandConstant('{sys}\schtasks.exe'),
+    '/Create /TN "' + Name + '" /XML "' + ExpandConstant('{app}\' + XmlFile) + '" /F'), 'schtasks /Create');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

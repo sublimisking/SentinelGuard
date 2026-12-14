@@ -1,5 +1,5 @@
 ﻿
-#define MyAppName "Sentinal Guard"
+#define MyAppName "Sentinel Guard"
 #ifndef MyAppVersion
 #define MyAppVersion "0.1.9"
 #endif
@@ -9,11 +9,11 @@
 AppId={{3183D1E2-9B8E-456F-A935-606D0FD0EEC1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName=Sentinal Guard v{#MyAppVersion}
-AppPublisher=Sentinal Guard
+AppVerName=Sentinel Guard v{#MyAppVersion}
+AppPublisher=Sentinel Guard
 
 DefaultDirName={localappdata}\Programs\SentinelGuard
-DefaultGroupName=Sentinal Guard
+DefaultGroupName=Sentinel Guard
 
 PrivilegesRequired=lowest
 WizardStyle=modern
@@ -41,13 +41,13 @@ german.UsbShieldGroup=USB-Schutz:
 german.UsbShieldTask=USB Shield installieren (sperrt neue USB-Geräte bei aktivem Schutz; erfordert Administratorbestätigung)
 turkish.UsbShieldGroup=USB koruması:
 turkish.UsbShieldTask=USB Shield'i kur (koruma açıkken yeni USB aygıtlarını engeller; yönetici onayı ister)
-english.LaunchApp=Launch Sentinal Guard
+english.LaunchApp=Launch Sentinel Guard
 german.DesktopIcon=Desktopverknüpfung erstellen
 german.AdditionalShortcuts=Zusätzliche Verknüpfungen:
-german.LaunchApp=Sentinal Guard starten
+german.LaunchApp=Sentinel Guard starten
 turkish.DesktopIcon=Masaüstü kısayolu oluştur
 turkish.AdditionalShortcuts=Ek kısayollar:
-turkish.LaunchApp=Sentinal Guard'ı başlat
+turkish.LaunchApp=Sentinel Guard'ı başlat
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
@@ -65,8 +65,8 @@ Type: dirifempty; Name: "{userprograms}\SentinelGuard"
 Type: files; Name: "{userdesktop}\SentinelGuard.lnk"; Tasks: desktopicon
 
 [Icons]
-Name: "{group}\Sentinal Guard"; Filename: "{app}\{#MyAppExeName}"
-Name: "{userdesktop}\Sentinal Guard"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\Sentinel Guard"; Filename: "{app}\{#MyAppExeName}"
+Name: "{userdesktop}\Sentinel Guard"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

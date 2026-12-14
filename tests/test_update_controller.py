@@ -95,7 +95,7 @@ def test_check_up_to_date():
     c.drain()
 
     assert available == [None]
-    assert statuses[-1] == "Sentinal Guard güncel."
+    assert statuses[-1] == "Sentinel Guard güncel."
 
 
 def test_check_error():

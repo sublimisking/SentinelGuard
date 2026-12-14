@@ -53,7 +53,7 @@ class PinSetupWindow(ctk.CTkToplevel):
         # BASLIK
         ctk.CTkLabel(
             panel,
-            text="Sentinal Guard",
+            text="Sentinel Guard",
             font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(28, 8))

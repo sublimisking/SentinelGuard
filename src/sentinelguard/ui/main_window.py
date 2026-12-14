@@ -160,7 +160,7 @@ class MainWindow(ctk.CTkFrame):
                 border_width=1, border_color=STRONG_BORDER,
             ).pack(side="left")
         ctk.CTkLabel(
-            brand, text="Sentinal Guard", font=font(15, "semibold"), text_color=TEXT
+            brand, text="Sentinel Guard", font=font(15, "semibold"), text_color=TEXT
         ).pack(side="left", padx=(10, 0))
 
         for key, name in (

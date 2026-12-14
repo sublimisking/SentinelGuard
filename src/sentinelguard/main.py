@@ -46,7 +46,7 @@ def main():
     configure_theme()
 
     root = ctk.CTk()
-    root.title("Sentinal Guard")
+    root.title("Sentinel Guard")
     apply_app_icon(root)
     root.configure(fg_color=BACKGROUND)
     root.resizable(False, False)
@@ -54,7 +54,7 @@ def main():
 
     loading = ctk.CTkLabel(
         root,
-        text="Sentinal Guard\n" + t("main.loading"),
+        text="Sentinel Guard\n" + t("main.loading"),
         font=ctk.CTkFont(size=23, weight="bold"),
         text_color="#F8FAFC",
     )

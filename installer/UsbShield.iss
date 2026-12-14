@@ -1,4 +1,4 @@
-#define MyAppName "Sentinal Guard USB Shield"
+#define MyAppName "Sentinel Guard USB Shield"
 #ifndef MyAppVersion
 #define MyAppVersion "0.1.9"
 #endif
@@ -7,11 +7,11 @@
 AppId={{7B0E5C4A-2D61-4F7E-9A38-5C1D8E2F6B94}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName=Sentinal Guard USB Shield v{#MyAppVersion}
-AppPublisher=Sentinal Guard
+AppVerName=Sentinel Guard USB Shield v{#MyAppVersion}
+AppPublisher=Sentinel Guard
 DefaultDirName={commonpf}\SentinelGuard\UsbShield
 UsePreviousAppDir=no
-DefaultGroupName=Sentinal Guard
+DefaultGroupName=Sentinel Guard
 DisableDirPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible

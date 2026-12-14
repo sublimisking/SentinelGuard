@@ -1,5 +1,5 @@
 ﻿
-#define MyAppName "SentinelGuard"
+#define MyAppName "Sentinal Guard"
 #ifndef MyAppVersion
 #define MyAppVersion "0.1.9"
 #endif
@@ -9,11 +9,11 @@
 AppId={{3183D1E2-9B8E-456F-A935-606D0FD0EEC1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName=SentinelGuard v{#MyAppVersion}
-AppPublisher=SentinelGuard
+AppVerName=Sentinal Guard v{#MyAppVersion}
+AppPublisher=Sentinal Guard
 
 DefaultDirName={localappdata}\Programs\SentinelGuard
-DefaultGroupName=SentinelGuard
+DefaultGroupName=Sentinal Guard
 
 PrivilegesRequired=lowest
 WizardStyle=modern
@@ -35,26 +35,38 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 [CustomMessages]
 english.DesktopIcon=Create a desktop shortcut
 english.AdditionalShortcuts=Additional shortcuts:
-english.LaunchApp=Launch SentinelGuard
+english.UsbShieldGroup=USB protection:
+english.UsbShieldTask=Install USB Shield (blocks new USB devices while armed; asks for administrator approval)
+german.UsbShieldGroup=USB-Schutz:
+german.UsbShieldTask=USB Shield installieren (sperrt neue USB-Geräte bei aktivem Schutz; erfordert Administratorbestätigung)
+turkish.UsbShieldGroup=USB koruması:
+turkish.UsbShieldTask=USB Shield'i kur (koruma açıkken yeni USB aygıtlarını engeller; yönetici onayı ister)
+english.LaunchApp=Launch Sentinal Guard
 german.DesktopIcon=Desktopverknüpfung erstellen
 german.AdditionalShortcuts=Zusätzliche Verknüpfungen:
-german.LaunchApp=SentinelGuard starten
+german.LaunchApp=Sentinal Guard starten
 turkish.DesktopIcon=Masaüstü kısayolu oluştur
 turkish.AdditionalShortcuts=Ek kısayollar:
-turkish.LaunchApp=SentinelGuard'ı başlat
+turkish.LaunchApp=Sentinal Guard'ı başlat
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
-Name: "usbshield"; Description: "USB Shield (optional, asks for administrator approval)"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
+Name: "usbshield"; Description: "{cm:UsbShieldTask}"; GroupDescription: "{cm:UsbShieldGroup}"
 
 [Files]
 Source: "..\dist\SentinelGuard\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; USB Shield: secildiyse ya da zaten kuruluysa (otomatik guncelleme dahil) yuklenir.
 Source: "..\build\usbshield\UsbShieldInstaller.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: ShieldWanted
 
+[InstallDelete]
+; Eski "SentinelGuard" kisayollari (ad bosluklu hale geldi); guncellemede kopya kalmasin.
+Type: files; Name: "{userprograms}\SentinelGuard\SentinelGuard.lnk"
+Type: dirifempty; Name: "{userprograms}\SentinelGuard"
+Type: files; Name: "{userdesktop}\SentinelGuard.lnk"; Tasks: desktopicon
+
 [Icons]
-Name: "{group}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"
-Name: "{userdesktop}\SentinelGuard"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\Sentinal Guard"; Filename: "{app}\{#MyAppExeName}"
+Name: "{userdesktop}\Sentinal Guard"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
@@ -71,5 +83,20 @@ end;
 
 function ShieldWanted: Boolean;
 begin
-  Result := WizardIsTaskSelected('usbshield') or ShieldInstalled;
+  // Sessiz (otomatik) guncelleme varsayilan secili gorevle UAC acmasin: yalniz zaten kuruluysa.
+  Result := (WizardIsTaskSelected('usbshield') and not WizardSilent) or ShieldInstalled;
+end;
+
+// Kalkan kuruluysa kendi kaldiricisini sessiz calistir (UAC ister: ana kaldirici yukseltilmemis).
+// Kalkan yoksa hicbir sey yapmaz; reddedilirse/basarisiz olursa ana kaldirma devam eder.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Cmd: String;
+  Code: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  if not RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7B0E5C4A-2D61-4F7E-9A38-5C1D8E2F6B94}_is1', 'UninstallString', Cmd) then Exit;
+  Cmd := RemoveQuotes(Cmd);
+  if FileExists(Cmd) then
+    ShellExec('runas', Cmd, '/SILENT /SUPPRESSMSGBOXES', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

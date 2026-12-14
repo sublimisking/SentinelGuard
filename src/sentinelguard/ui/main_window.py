@@ -160,7 +160,7 @@ class MainWindow(ctk.CTkFrame):
                 border_width=1, border_color=STRONG_BORDER,
             ).pack(side="left")
         ctk.CTkLabel(
-            brand, text="SentinelGuard", font=font(15, "semibold"), text_color=TEXT
+            brand, text="Sentinal Guard", font=font(15, "semibold"), text_color=TEXT
         ).pack(side="left", padx=(10, 0))
 
         for key, name in (
@@ -855,6 +855,11 @@ class MainWindow(ctk.CTkFrame):
         ctk.CTkLabel(
             usb_card, text=t("settings.usb_shield.description"),
             font=font(13), text_color=MUTED,
+            wraplength=430, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 10))
+        ctk.CTkLabel(
+            usb_card, text=t("settings.usb_shield.emergency"),
+            font=font(12), text_color=MUTED,
             wraplength=430, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 17))
         self._usb_installed = usb_shield.status() is not None

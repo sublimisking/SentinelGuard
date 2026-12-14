@@ -43,7 +43,7 @@ class MainDashboard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             header,
-            text="SentinelGuard",
+            text="Sentinal Guard",
             font=font(25, "semibold"),
             text_color=TEXT
         ).pack(side="left")

@@ -92,7 +92,7 @@ class PinWindow:
 
         ctk.CTkLabel(
             panel,
-            text="SentinelGuard",
+            text="Sentinal Guard",
             font=font(24, "semibold"),
             text_color=TEXT
         ).pack(pady=(35, 12))

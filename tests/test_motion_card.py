@@ -115,13 +115,11 @@ def test_whatsnew_tab_exists_and_lists_all_items(root):
     assert window.current_page == "whatsnew"
     assert window.page_title.cget("text") == "Yenilikler"
     assert tuple(title for title, _ in WHATS_NEW) == (
-        "Alarm nedenine göre ses",
-        "Alarm sırasındaki olaylar",
-        "İmzalı güncellemeler",
-        "Kalıcı koruma",
-        "Kamera ve kaldırma alarmı varsayılan olarak kapalı",
-        "Tüm pencerelerde logo",
-        "Üç dil",
+        "Ayarlarda USB Shield anahtarı",
+        "Yan çubuktan doğrudan güncelleme",
+        "Kurulumda USB Shield varsayılan işaretli",
+        "Kaldırma USB Shield'i de siler",
+        "Ürün adı: Sentinel Guard",
     )
 
 

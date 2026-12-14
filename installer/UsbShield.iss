@@ -1,6 +1,6 @@
 #define MyAppName "Sentinel Guard USB Shield"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.9"
+#define MyAppVersion "0.1.10"
 #endif
 
 [Setup]

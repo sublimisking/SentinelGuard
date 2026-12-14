@@ -125,6 +125,7 @@ def test_tick_checks_all_security_systems():
 
     app.sensor_health = dict.fromkeys(("usb", "power", "input"), "active")
     app._all_failed_logged = False
+    app.get_usb_shield = Mock(return_value=False)
     app.tick()
 
     app.usb_monitor.process_events.assert_called_once()

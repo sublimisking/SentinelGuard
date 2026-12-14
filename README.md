@@ -1,4 +1,4 @@
-# SentinelGuard
+# Sentinel Guard
 
 A Windows laptop security application for libraries, cafés, and shared workspaces. Arm it before you step away: if someone unplugs your charger, connects a USB device, or touches your mouse or keyboard, a loud alarm sounds until the correct PIN is entered.
 
@@ -14,10 +14,10 @@ A Windows laptop security application for libraries, cafés, and shared workspac
 - Automatic updates from GitHub with ed25519 signature + SHA256 verification (see docs/RELEASE-SIGNING.md)
 
 ## Privacy
-SentinelGuard works entirely on your computer. It has no accounts, no analytics, and no cloud service.
+Sentinel Guard works entirely on your computer. It has no accounts, no analytics, and no cloud service.
 
 - **Alarm photos** are taken only when an alarm starts, and only if the camera option is on (Settings > Alarm Photo; off by default). Apart from the lift alarm below, the camera is not used at any other time.
-- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, off by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Because a dark or blank image counts as a covered lens, the siren also sounds if the room lights go completely off; SentinelGuard is designed for well-lit places such as libraries and cafes. Only the alarm photo described above is stored locally.
+- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, off by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Because a dark or blank image counts as a covered lens, the siren also sounds if the room lights go completely off; Sentinel Guard is designed for well-lit places such as libraries and cafes. Only the alarm photo described above is stored locally.
 - Photos are saved locally in `%LOCALAPPDATA%\SentinelGuard\captures`. They are never uploaded or sent anywhere.
 - At most **5 photos** are kept. When a sixth is taken, the oldest is deleted automatically.
 - You can view and delete photos at any time in the **Photos** tab.
@@ -36,6 +36,6 @@ Tick "USB Shield" in the main `SentinelGuard-vX.Y.Z-Setup.exe` (Windows asks for
 The app renews a shared registry heartbeat every five seconds. Any interactive account can keep the block active or release it. The lease expires after 30 seconds without renewal. The block normally lifts within about 30 seconds after expiry, or up to about 90 seconds if the Loop task is down and the watchdog is running. For immediate recovery, use “USB Shield - Emergency unblock” in the Start menu and approve the administrator prompt. Use “Re-enable” to restart protection.
 
 ## Important
-SentinelGuard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
+Sentinel Guard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
 
-See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for what SentinelGuard does and does not protect against.
+See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for what Sentinel Guard does and does not protect against.

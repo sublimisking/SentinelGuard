@@ -1,17 +1,17 @@
-#define MyAppName "SentinelGuard USB Shield"
+#define MyAppName "Sentinel Guard USB Shield"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.9"
+#define MyAppVersion "0.1.10"
 #endif
 
 [Setup]
 AppId={{7B0E5C4A-2D61-4F7E-9A38-5C1D8E2F6B94}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName=SentinelGuard USB Shield v{#MyAppVersion}
-AppPublisher=SentinelGuard
+AppVerName=Sentinel Guard USB Shield v{#MyAppVersion}
+AppPublisher=Sentinel Guard
 DefaultDirName={commonpf}\SentinelGuard\UsbShield
 UsePreviousAppDir=no
-DefaultGroupName=SentinelGuard
+DefaultGroupName=Sentinel Guard
 DisableDirPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -28,6 +28,11 @@ Source: "usbshield\emergency.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "usbshield\setup-lease.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "usbshield\UsbShield-Loop.xml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "usbshield\UsbShield-Once.xml"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+; Eski grup adi "SentinelGuard": guncellemede eski kisayollar kalmasin.
+Type: files; Name: "{commonprograms}\SentinelGuard\USB Shield - *.lnk"
+Type: dirifempty; Name: "{commonprograms}\SentinelGuard"
 
 [Icons]
 Name: "{group}\USB Shield - Emergency unblock"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -Command ""Start-Process '{sys}\WindowsPowerShell\v1.0\powershell.exe' -Verb RunAs -ArgumentList '-NoExit -NoProfile -ExecutionPolicy Bypass -File \""{app}\emergency.ps1\"" -Action Disable'"""

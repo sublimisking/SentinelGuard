@@ -87,3 +87,40 @@ def test_close_releases(tmp_path):
     with patch.object(usb_shield, "release") as release:
         app.close()
     release.assert_called()
+
+
+def test_toggle_off_releases_and_persists(tmp_path):
+    app = make_app(tmp_path)
+    assert app.get_usb_shield() is True
+    with patch.object(usb_shield, "release") as release:
+        app.set_usb_shield(False)
+    release.assert_called_once()
+    assert app.get_usb_shield() is False
+    with patch.object(usb_shield, "release") as release:
+        app.set_usb_shield(True)
+    release.assert_not_called()
+
+
+@pytest.mark.parametrize("enabled, calls", [(True, 1), (False, 0)])
+def test_tick_renews_only_when_enabled(tmp_path, enabled, calls):
+    app = make_app(tmp_path)
+    app.set_usb_shield(enabled)
+    with patch.object(usb_shield, "renew") as renew:
+        try:
+            app.tick()
+        except Exception:
+            pass  # tick'in geri kalani bu testin konusu degil
+    assert renew.call_count == calls
+
+
+def test_install_update_busy_skips_dialog_and_log(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.disarm()
+    app.closed = False
+    app.update_controller = Mock(busy=True)
+    app._log_event = Mock()
+    with patch("sentinelguard.app.messagebox.askyesno") as ask:
+        app.install_update()
+    ask.assert_not_called()
+    app._log_event.assert_not_called()
+    app.update_controller.install.assert_not_called()

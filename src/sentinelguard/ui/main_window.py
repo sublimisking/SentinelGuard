@@ -198,10 +198,16 @@ class MainWindow(ctk.CTkFrame):
             self.update_card, text="", font=font(14, "medium"), text_color=TEXT,
         )
         self.update_version.pack(anchor="w", padx=10, pady=(8, 2))
-        ctk.CTkButton(
+        ctk.CTkLabel(
+            self.update_card, textvariable=self.update_status_var, font=font(11),
+            text_color=MUTED, wraplength=150, justify="left",
+        ).pack(anchor="w", padx=10, pady=(0, 6))
+        self.sidebar_update_button = ctk.CTkButton(
             self.update_card, text=t("update.button"), height=30,
-            **button_style(), command=lambda: self.show_page("settings"),
-        ).pack(fill="x", padx=10, pady=(0, 10))
+            **button_style(), command=self.on_install_update,
+            state="normal" if self.on_install_update else "disabled",
+        )
+        self.sidebar_update_button.pack(fill="x", padx=10, pady=(0, 10))
 
     def _build_content(self):
         content = ctk.CTkFrame(

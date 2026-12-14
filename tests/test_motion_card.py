@@ -143,3 +143,16 @@ def test_settings_warns_that_lights_off_sounds_siren(root):
 
     window, _ = make(root)
     assert MOTION_LIGHT_WARNING in texts(window.pages["settings"])
+
+
+def test_sidebar_update_button_starts_install(root):
+    window = MainWindow(root, on_arm=lambda: None, on_audio_settings=lambda: None)
+    assert window.sidebar_update_button.cget("state") == "disabled"
+    calls = []
+    window = MainWindow(
+        root, on_arm=lambda: None, on_audio_settings=lambda: None,
+        on_install_update=lambda: calls.append(1),
+    )
+    assert window.sidebar_update_button.cget("state") == "normal"
+    window.sidebar_update_button.invoke()
+    assert calls == [1]

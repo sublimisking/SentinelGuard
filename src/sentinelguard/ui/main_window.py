@@ -9,7 +9,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from sentinelguard.core import event_text, i18n
+from sentinelguard.core import event_text, i18n, usb_shield
 from sentinelguard.core.alarm_sounds import GROUPS
 from sentinelguard.core.i18n import t
 
@@ -89,6 +89,8 @@ class MainWindow(ctk.CTkFrame):
         on_set_language=None,
         on_get_arm_summary=None,
         on_set_arm_summary=None,
+        on_get_usb_shield=None,
+        on_set_usb_shield=None,
         on_request_pin=None,
         on_get_last_alarm=None,
         on_get_sound=None, on_set_sound=None, on_preview_sound=None,
@@ -111,6 +113,8 @@ class MainWindow(ctk.CTkFrame):
         self.on_delete_photo = on_delete_photo
         self.on_get_arm_summary = on_get_arm_summary
         self.on_set_arm_summary = on_set_arm_summary
+        self.on_get_usb_shield = on_get_usb_shield
+        self.on_set_usb_shield = on_set_usb_shield
         self.on_get_camera_enabled = on_get_camera_enabled
         self.on_set_camera_enabled = on_set_camera_enabled
         self.on_get_motion_settings = on_get_motion_settings
@@ -342,6 +346,8 @@ class MainWindow(ctk.CTkFrame):
             return
         previous = self._protection
         self._protection = state
+        if hasattr(self, "usb_shield_switch"):
+            self._refresh_usb_shield_switch()
         for button, callback in self._sound_buttons:
             button.configure(state="normal" if callback and not (armed or alarm_active) else "disabled")
         if alarm_active:
@@ -831,6 +837,36 @@ class MainWindow(ctk.CTkFrame):
         if self.on_get_arm_summary is None or self.on_get_arm_summary():
             self.summary_switch.select()
 
+        usb_card = ctk.CTkFrame(
+            page, fg_color=CARD, corner_radius=10,
+            border_width=1, border_color=BORDER,
+        )
+        usb_card.pack(fill="x", pady=(10, 0))
+        ctk.CTkLabel(
+            usb_card, text=t("settings.usb_shield.heading"),
+            font=font(15, "semibold"), text_color=TEXT,
+        ).pack(anchor="w", padx=24, pady=(24, 7))
+        ctk.CTkLabel(
+            usb_card, text=t("settings.usb_shield.description"),
+            font=font(13), text_color=MUTED,
+            wraplength=430, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 17))
+        self._usb_installed = usb_shield.status() is not None
+        self.usb_shield_switch = ctk.CTkSwitch(
+            usb_card, text=t("settings.usb_shield.switch"),
+            text_color=TEXT, command=self._on_usb_shield_switch, state="disabled",
+        )
+        self.usb_shield_switch.pack(anchor="w", padx=24, pady=(0, 24 if self._usb_installed else 7))
+        if not self._usb_installed:
+            ctk.CTkLabel(
+                usb_card, text=t("settings.usb_shield.not_installed"),
+                font=font(12), text_color=MUTED,
+                wraplength=430, justify="left",
+            ).pack(anchor="w", padx=24, pady=(0, 24))
+        if self.on_get_usb_shield is None or self.on_get_usb_shield():
+            self.usb_shield_switch.select()
+        self._refresh_usb_shield_switch()
+
         motion_card = ctk.CTkFrame(
             page, fg_color=CARD, corner_radius=10,
             border_width=1, border_color=BORDER,
@@ -978,6 +1014,22 @@ class MainWindow(ctk.CTkFrame):
             i18n.t_in(target, "language.restart_message"),
             parent=self,
         )
+
+    def _refresh_usb_shield_switch(self):
+        # Ayarlar korunma sirasinda kilitli degil; kalkani PIN'siz kapatmayi onle.
+        armed = bool(self._protection and (self._protection[0] or self._protection[1]))
+        ready = self._usb_installed and self.on_set_usb_shield is not None and not armed
+        self.usb_shield_switch.configure(state="normal" if ready else "disabled")
+
+    def _on_usb_shield_switch(self):
+        try:
+            self.on_set_usb_shield(bool(self.usb_shield_switch.get()))
+        except Exception as error:
+            print(f"USB Shield ayarı kaydedilemedi: {error}")
+            if self.on_get_usb_shield():
+                self.usb_shield_switch.select()
+            else:
+                self.usb_shield_switch.deselect()
 
     def _on_summary_switch(self):
         try:

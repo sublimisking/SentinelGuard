@@ -87,3 +87,27 @@ def test_close_releases(tmp_path):
     with patch.object(usb_shield, "release") as release:
         app.close()
     release.assert_called()
+
+
+def test_toggle_off_releases_and_persists(tmp_path):
+    app = make_app(tmp_path)
+    assert app.get_usb_shield() is True
+    with patch.object(usb_shield, "release") as release:
+        app.set_usb_shield(False)
+    release.assert_called_once()
+    assert app.get_usb_shield() is False
+    with patch.object(usb_shield, "release") as release:
+        app.set_usb_shield(True)
+    release.assert_not_called()
+
+
+@pytest.mark.parametrize("enabled, calls", [(True, 1), (False, 0)])
+def test_tick_renews_only_when_enabled(tmp_path, enabled, calls):
+    app = make_app(tmp_path)
+    app.set_usb_shield(enabled)
+    with patch.object(usb_shield, "renew") as renew:
+        try:
+            app.tick()
+        except Exception:
+            pass  # tick'in geri kalani bu testin konusu degil
+    assert renew.call_count == calls

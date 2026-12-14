@@ -177,6 +177,8 @@ class SentinelGuardApp:
             on_delete_photo=self.delete_photo,
             on_get_arm_summary=self.get_arm_summary,
             on_set_arm_summary=self.set_arm_summary,
+            on_get_usb_shield=self.get_usb_shield,
+            on_set_usb_shield=self.set_usb_shield,
             on_get_camera_enabled=self.get_camera_enabled,
             on_set_camera_enabled=self.set_camera_enabled,
             on_get_motion_settings=self.get_motion_settings,
@@ -298,6 +300,15 @@ class SentinelGuardApp:
 
     def set_arm_summary(self, enabled):
         save_setting("ui", "show_arm_summary", enabled, self._settings_path())
+
+    def get_usb_shield(self):
+        ui = _read_settings(self._settings_path() or default_settings_path()).get("ui")
+        return not isinstance(ui, dict) or ui.get("usb_shield") is not False
+
+    def set_usb_shield(self, enabled):
+        save_setting("ui", "usb_shield", enabled, self._settings_path())
+        if not enabled:
+            self._release_usb_shield()
 
     def get_camera_enabled(self):
         return load_camera_enabled(self._settings_path())
@@ -888,7 +899,8 @@ class SentinelGuardApp:
             if deadline is not None and time.monotonic() >= deadline:
                 self._finish_summary(False)
             if self.security_manager.is_armed:
-                usb_shield.renew(on_error=self._usb_shield_error)
+                if self.get_usb_shield():
+                    usb_shield.renew(on_error=self._usb_shield_error)
                 for name in ("usb", "power", "input", "motion"):
                     if self.sensor_health.get(name) in WATCHING:
                         if name in ("input", "motion") and getattr(self, "summary_window", None) is not None:

@@ -538,7 +538,7 @@ class SentinelGuardApp:
         self.update_controller.check()
 
     def install_update(self):
-        if self.update_controller is None or not self._can_install_update():
+        if self.update_controller is None or self._update_busy() or not self._can_install_update():
             return
         if self._audio_dialog_is_open() or self._pin_change_dialog_is_open():
             return

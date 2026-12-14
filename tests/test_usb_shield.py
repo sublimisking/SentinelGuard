@@ -111,3 +111,16 @@ def test_tick_renews_only_when_enabled(tmp_path, enabled, calls):
         except Exception:
             pass  # tick'in geri kalani bu testin konusu degil
     assert renew.call_count == calls
+
+
+def test_install_update_busy_skips_dialog_and_log(tmp_path):
+    app = make_app(tmp_path)
+    app.security_manager.disarm()
+    app.closed = False
+    app.update_controller = Mock(busy=True)
+    app._log_event = Mock()
+    with patch("sentinelguard.app.messagebox.askyesno") as ask:
+        app.install_update()
+    ask.assert_not_called()
+    app._log_event.assert_not_called()
+    app.update_controller.install.assert_not_called()

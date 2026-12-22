@@ -1,41 +1,115 @@
-# Sentinel Guard
+<p align="center">
+  <img src="assets/icon_256.png" width="112" alt="Sentinel Guard logo">
+</p>
 
-A Windows laptop security application for libraries, cafés, and shared workspaces. Arm it before you step away: if someone unplugs your charger, connects a USB device, or touches your mouse or keyboard, a loud alarm sounds until the correct PIN is entered.
+<h1 align="center">Sentinel Guard</h1>
+
+<p align="center">
+  An alarm for the laptop you leave on the table.<br>
+  For Windows, open source, no account and no cloud.
+</p>
+
+<p align="center">
+  <a href="https://github.com/sublimisking/SentinelGuard/releases/latest"><img src="https://img.shields.io/github/v/release/sublimisking/SentinelGuard" alt="Latest release"></a>
+  <a href="https://github.com/sublimisking/SentinelGuard/actions/workflows/ci.yml"><img src="https://github.com/sublimisking/SentinelGuard/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/sublimisking/SentinelGuard" alt="MIT license"></a>
+</p>
+
+![Home page with protection on: power, USB and input are being monitored](docs/images/armed.png)
+
+Turn protection on before you step away in a library or café. If someone unplugs the charger, plugs in a USB device or touches the keyboard, a siren sounds until the correct PIN is entered.
+
+**[Download the latest version](https://github.com/sublimisking/SentinelGuard/releases/latest)**
+
+## What sets it off
+
+| Sensor | Trigger | Reaction |
+|---|---|---|
+| USB | A device is connected or removed | Siren starts at once |
+| Power | The charger is unplugged | Siren starts at once |
+| Input | Keyboard or mouse is used | You have 10 seconds to enter the PIN, then the siren starts |
+| Lift alarm (camera, off by default) | The laptop is moved or the lens is covered | Siren starts at once |
+
+The power sensor only works if the charger was plugged in when you turned protection on. If one sensor fails, the others keep watching. If all of them fail, the siren starts.
 
 ## Features
-- USB connection and disconnection monitoring
-- Power adapter disconnection detection
-- Mouse and keyboard activity monitoring
-- PIN-protected alarm deactivation
-- Customizable alarm audio output
-- Alarm photo: one camera photo is taken when the alarm starts (off by default; enable in Settings)
-- Lift alarm (off by default; enable in Settings): while protection is armed, the camera watches for the laptop being picked up and or its lens being covered, and sounds the siren (sensitivity: Low / Medium / High)
-- Local security event history (last 10 events) and a Photos tab
-- Automatic updates from GitHub with ed25519 signature + SHA256 verification (see docs/RELEASE-SIGNING.md)
 
-## Privacy
-Sentinel Guard works entirely on your computer. It has no accounts, no analytics, and no cloud service.
+- **PIN:** 6 to 12 digits. Easy PINs such as 123456 are refused, and repeated wrong attempts lead to a waiting time of up to 60 seconds.
+- **Siren:** plays on the speaker you choose, at full volume. The app keeps undoing mute and volume changes while it sounds.
+- **Your own alarm sounds:** a separate WAV file for each alarm cause.
+- **Alarm photo (off by default):** one camera photo when the alarm starts.
+- **Event history:** what happened and when, stored on your computer.
+- **USB Shield:** blocks new USB devices while protection is on. See [below](#usb-shield).
+- **Signed updates:** the app checks an ed25519 signature and a SHA256 hash before it installs an update.
+- **Languages:** English, German and Turkish.
 
-- **Alarm photos** are taken only when an alarm starts, and only if the camera option is on (Settings > Alarm Photo; off by default). Apart from the lift alarm below, the camera is not used at any other time.
-- **Lift alarm**: while protection is armed (and the option is on; Settings > Lift Alarm, off by default), the camera is opened to detect large changes in the image, such as the laptop being lifted or the lens being covered. The video is not recorded, stored, or sent anywhere, and the camera is closed when protection is disarmed. Because a dark or blank image counts as a covered lens, the siren also sounds if the room lights go completely off; Sentinel Guard is designed for well-lit places such as libraries and cafes. Only the alarm photo described above is stored locally.
-- Photos are saved locally in `%LOCALAPPDATA%\SentinelGuard\captures`. They are never uploaded or sent anywhere.
-- At most **5 photos** are kept. When a sixth is taken, the oldest is deleted automatically.
-- You can view and delete photos at any time in the **Photos** tab.
-- The **event history** is stored locally in `%LOCALAPPDATA%\SentinelGuard\events.db`. It records only the event type, a short description, and the time. It never stores your PIN, typed keys, or USB device identifiers.
-- Your PIN is stored only as a hash on this computer.
-- The only network access is the update feature, which asks GitHub for the latest release and downloads the installer when you choose to update. It sends none of your data.
-
-If the camera cannot be opened, check Windows Settings > Privacy & security > Camera and allow desktop apps to use it. Alarm photos may capture people near your laptop, so make sure you comply with the privacy rules that apply where you use it.
+![Settings page with the alarm speaker and a separate sound for each alarm cause](docs/images/settings.png)
 
 ## Installation
-Download the latest `SentinelGuard-vX.Y.Z-Setup.exe` from the [Releases](https://github.com/sublimisking/SentinelGuard/releases) page, run it, then configure your alarm speaker and security PIN.
 
-## USB Shield (optional, requires admin)
-Tick "USB Shield" in the main `SentinelGuard-vX.Y.Z-Setup.exe` (Windows asks for administrator approval). Once installed, later updates keep it up to date, with the same approval prompt. While armed, DenyUnspecified blocks driver installation for any new hardware, including Bluetooth devices and monitors. Already installed devices keep working.
+1. Download `SentinelGuard-vX.Y.Z-Setup.exe` from the [latest release](https://github.com/sublimisking/SentinelGuard/releases/latest) and run it. The app itself installs without administrator rights.
+2. Keep "Install USB Shield" ticked if you want new USB devices blocked. Windows then asks for administrator approval.
+3. Choose your alarm speaker and create a PIN.
 
-The app renews a shared registry heartbeat every five seconds. Any interactive account can keep the block active or release it. The lease expires after 30 seconds without renewal. The block normally lifts within about 30 seconds after expiry, or up to about 90 seconds if the Loop task is down and the watchdog is running. For immediate recovery, use “USB Shield - Emergency unblock” in the Start menu and approve the administrator prompt. Use “Re-enable” to restart protection.
+The installer has no Windows code-signing certificate, so SmartScreen may show a warning. You can compare the file with the SHA256 value in the release notes.
 
-## Important
-Sentinel Guard is a deterrent. It does not replace Windows device security, disk encryption, or physical theft protection. The application can be terminated, and alarm delivery cannot be guaranteed.
+Later updates are in **Settings > Updates**. Version 0.1.8 cannot update itself; install the current Setup file once by hand.
 
-See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for what Sentinel Guard does and does not protect against.
+## USB Shield
+
+USB Shield is an optional part of Setup that needs administrator approval. While protection is on, Windows refuses to install drivers for hardware it has not seen before. This also covers new Bluetooth devices and monitors. Devices that are already installed keep working.
+
+You can switch it on or off in Settings while protection is off. If the app stops running, the block normally ends within about 30 seconds, or up to about 90 seconds in the worst case. To end it yourself, open the Start menu and choose **USB Shield - Emergency unblock**.
+
+## Privacy
+
+Sentinel Guard has no accounts, no analytics and no server. Its data stays in `%LOCALAPPDATA%\SentinelGuard` on your computer.
+
+- **Photos** are taken only when an alarm starts, and only if you turned the option on. The app keeps the last 5. You can view and delete them in the Photos tab.
+- **The lift alarm** uses the camera only while protection is on. It compares images in memory and does not record video.
+- **The event history** holds the event type, a short description, the time and the path of an alarm photo. The app shows the last 10 events and stores up to 2,000. It never stores your PIN, the keys you type or USB device identifiers.
+- **Your PIN** is stored only as a salted hash.
+- **Network:** the app contacts GitHub to look for a new version when it starts and when you press Check. It downloads an update only after you confirm.
+
+Alarm photos can show people near your laptop. Follow the privacy rules that apply where you use the app.
+
+## What it cannot do
+
+Sentinel Guard is a deterrent. It makes noise, it does not lock the laptop.
+
+- Anyone who can use your Windows session can end the app in Task Manager, and no siren will sound.
+- Closing the lid, sleep mode or holding the power button can stop the alarm.
+- The PIN window is not a lock screen.
+- With the lift alarm on, a room that goes completely dark also sets off the siren.
+
+Keep using a Windows password and disk encryption. The [threat model](docs/THREAT-MODEL.md) lists each known attack, what the app does about it and what has not been tested.
+
+## Development
+
+You need Windows and Python 3.12 or newer.
+
+```powershell
+git clone https://github.com/sublimisking/SentinelGuard.git
+cd SentinelGuard
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m sentinelguard.main
+.venv\Scripts\python -m pytest
+```
+
+| Folder | Content |
+|---|---|
+| `src/sentinelguard/core` | Alarm logic, PIN, siren, settings, event history |
+| `src/sentinelguard/monitors` | USB, power, input and camera sensors |
+| `src/sentinelguard/updates` | Update check, download and signature verification |
+| `src/sentinelguard/ui` | Windows and pages |
+| `installer` | Inno Setup scripts and USB Shield |
+| `assets/locales` | Translations, one JSON file per language |
+
+Releases are built with `tools\build_release.ps1` and signed as described in [docs/RELEASE-SIGNING.md](docs/RELEASE-SIGNING.md).
+
+Found a bug or have an idea? [Open an issue](https://github.com/sublimisking/SentinelGuard/issues).
+
+## License
+
+[MIT](LICENSE)

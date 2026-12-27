@@ -1,6 +1,7 @@
 ﻿import json
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,6 +34,14 @@ def write_state(armed, path=None):
             json.dump({"armed": armed, "updated_at": datetime.now(timezone.utc).isoformat()}, stream)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, target)
+        for attempt in range(20):
+            try:
+                os.replace(temporary, target)
+                break
+            except PermissionError:
+                # Bekci dosyayi o anda okuyor olabilir.
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
     finally:
         Path(temporary).unlink(missing_ok=True)

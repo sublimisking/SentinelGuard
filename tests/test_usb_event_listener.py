@@ -82,7 +82,7 @@ def test_other_events_ignored(monkeypatch):
     assert got == []
 
 
-def test_transient_failure_retries_then_emits(monkeypatch, capsys):
+def test_transient_failure_retries_then_emits(monkeypatch, caplog):
     listener, got = _listener(
         monkeypatch, {"USB\\A"}, [OSError("CR=0x1A"), OSError("CR=0x1A"), {"USB\\A", "USB\\B"}])
     listener.on_device_change(0, win32con.WM_DEVICECHANGE, 0x0007, 0)
@@ -90,7 +90,7 @@ def test_transient_failure_retries_then_emits(monkeypatch, capsys):
         listener._rescan_if_needed()
     listener.process_events()
     assert got == [("USB_CONNECTED", "USB\\B")]
-    assert capsys.readouterr().out.count("USB tarama hatasi") == 1
+    assert sum("USB tarama hatasi" in m for m in caplog.messages) == 1
     assert listener._failures == 0
 
 

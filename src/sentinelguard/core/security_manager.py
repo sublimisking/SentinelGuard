@@ -1,5 +1,9 @@
+import logging
 from dataclasses import dataclass
 import time
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,8 @@ class SecurityManager:
         "PERSON_DETECTED",
         "ALL_SENSORS_FAILED",
         "MONITOR_ERROR",
+        "APP_KILLED",
+        "LID_CLOSED",
     })
 
     def __init__(
@@ -86,7 +92,7 @@ class SecurityManager:
         self.pin_timeout_triggered = False
         self._reset_pin_attempts()
 
-        print("SentinelGuard koruma modu aktif.")
+        logger.info("SentinelGuard koruma modu aktif.")
 
     def disarm(self):
 
@@ -104,7 +110,7 @@ class SecurityManager:
 
         self.alarm_manager.stop_alarm()
 
-        print("SentinelGuard koruma modu kapatildi.")
+        logger.info("SentinelGuard koruma modu kapatildi.")
 
     @property
     def alarm_cause(self):
@@ -148,13 +154,13 @@ class SecurityManager:
 
         # Bekleme suresindeyken PIN'e bakma (tahmin saldirisini yavaslat).
         if self.lockout_remaining() > 0:
-            print("PIN denemesi gecici olarak kilitli.")
+            logger.info("PIN denemesi gecici olarak kilitli.")
             return False
 
         # Gercek PIN kaydiyla dogrula.
         if not self.pin_verifier(pin):
             self._register_failed_pin()
-            print("Yanlis PIN.")
+            logger.info("Yanlis PIN.")
             return False
 
         # PIN dogruysa korumayi kapat.

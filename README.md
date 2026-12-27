@@ -79,8 +79,8 @@ Alarm photos can show people near your laptop. Follow the privacy rules that app
 
 Sentinel Guard is a deterrent. It makes noise, it does not lock the laptop.
 
-- Anyone who can use your Windows session can end the app in Task Manager, and no siren will sound.
-- Closing the lid, sleep mode or holding the power button can stop the alarm.
+- Ending the app in Task Manager sets off the siren and brings the app back with the PIN window. The guard needs a few seconds to start after you turn protection on. Someone who ends both at the same moment still gets silence.
+- Closing the lid sets off the siren, but if Windows then puts the laptop to sleep the sound stops until it wakes up. Holding the power button stops everything.
 - The PIN window is not a lock screen.
 - With the lift alarm on, a room that goes completely dark also sets off the siren.
 
@@ -109,6 +109,7 @@ If the alarm code hits an error, the siren should start anyway. A false alarm is
 | Updates checked with SHA256 only | The hash came from the same release as the file, so a stolen GitHub account could have replaced both | ed25519 signature, with the private key kept off GitHub |
 | Locking the whole computer when a USB device appears (considered, never built) | I wanted to stop the new device without locking out its user | USB Shield blocks only hardware Windows has not seen before |
 | Reacting to USB arrival messages | Devices blocked by USB Shield never sent one, so there was no alarm | The app compares the list of devices before and after |
+| A single process (until v0.1.10) | Ending it in Task Manager ended the alarm, silently | A guard process that waits for the app to end, sounds the siren and reopens the app |
 | USB Shield as a second installer (v0.1.8) | The updater picked the wrong file and updates failed, so I withdrew the release | One Setup file that contains both, since v0.1.9 |
 
 ## What I tested, and what I did not
@@ -121,12 +122,13 @@ I have not measured how often it goes off by mistake in a busy café, how much b
 
 ## Known weak spots and what I would do about them
 
-- The app is a single process. End it and the alarm is gone. A second process could sound the siren when the first one is ended.
-- Sleep, a closed lid and the Windows lock screen have not been tested properly, and the app has no defined reaction to sleep and wake-up yet.
+- The guard process runs under the same Windows user, so a script that ends both processes at once wins. A Windows service under another account would be harder to end, but needs administrator rights to install.
+- The siren cannot play while the laptop sleeps. The app blocks idle sleep while protection is on, but it does not change what Windows does when you close the lid. Lid, wake-up and the Windows lock screen still need a proper test on several laptops.
+- Nothing starts the app after a restart, even if protection was on.
 - The camera sees people walking behind the laptop, so the lift alarm may go off for no reason in a busy room. Setting the thresholds properly needs recordings from real cafés and libraries.
 - USB Shield was tried on one Windows 11 Home computer. Whether blocked devices always recover on their own afterwards is not confirmed on hardware.
 - The alarm photo is lost with a stolen laptop. An optional, encrypted copy somewhere else would solve that.
-- Much of the code still reports problems with `print`, which is lost in the installed app. It needs a log file. `ruff` still finds 185 old style errors, so CI does not enforce it.
+- `ruff` still finds about 150 old style errors, so CI does not enforce it.
 
 ## Working with AI agents
 

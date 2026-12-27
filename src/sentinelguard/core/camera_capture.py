@@ -7,6 +7,7 @@ koruma kesintisiz devam eder; sonuc yalnizca callback ile bildirilir.
 
 from __future__ import annotations
 
+import logging
 import base64
 from datetime import datetime
 import json
@@ -17,6 +18,9 @@ import time
 
 from sentinelguard.core import settings_store
 from sentinelguard.core.i18n import t, t_stored
+
+
+logger = logging.getLogger(__name__)
 
 MAX_PHOTOS = 5
 CAPTURE_ATTEMPTS = 3
@@ -102,7 +106,7 @@ def make_png_base64(photo_path: str | Path, max_size: int) -> str | None:
             return None
         return base64.b64encode(buffer.tobytes()).decode("ascii")
     except Exception as error:
-        print(f"Önizleme oluşturulamadı: {error}")
+        logger.warning(f"Önizleme oluşturulamadı: {error}", exc_info=error)
         return None
 
 
@@ -172,7 +176,9 @@ class CameraCapture:
                 return self.capture_once()
             except Exception as error:
                 last_error = str(error) or _privacy_hint()
-                print(f"Kamera denemesi {attempt + 1} başarısız: {last_error}")
+                logger.warning(
+                    f"Kamera denemesi {attempt + 1} başarısız: {last_error}", exc_info=error
+                )
                 if attempt < self.attempts - 1:
                     time.sleep(self.retry_delay)
         raise RuntimeError(last_error)
@@ -252,7 +258,7 @@ class CameraCapture:
             try:
                 old.unlink()
             except OSError as error:
-                print(f"Eski fotoğraf silinemedi: {error}")
+                logger.warning(f"Eski fotoğraf silinemedi: {error}", exc_info=error)
 
     # --- Ic ayrintilar ---
 
@@ -268,7 +274,7 @@ class CameraCapture:
         try:
             on_done(*result)
         except Exception as error:
-            print(f"Kamera sonucu iletilemedi: {error}")
+            logger.warning(f"Kamera sonucu iletilemedi: {error}", exc_info=error)
 
     def _open_camera(self, cv2):
         return open_camera(cv2)

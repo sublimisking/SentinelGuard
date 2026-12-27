@@ -1,3 +1,4 @@
+import logging
 import json
 import os
 from pathlib import Path
@@ -5,9 +6,12 @@ from pathlib import Path
 from pycaw.pycaw import AudioUtilities
 from pycaw.constants import EDataFlow, DEVICE_STATE, ERole
 
-from sentinelguard.core import settings_store
+from sentinelguard.core import audio_restore, settings_store
 from sentinelguard.core.i18n import t
 from sentinelguard.core.settings_store import default_settings_path
+
+
+logger = logging.getLogger(__name__)
 
 
 class AudioManager:
@@ -71,7 +75,7 @@ class AudioManager:
             return settings
 
         except (OSError, ValueError, UnicodeError) as error:
-            print(f"Ayar dosyasi okunamadi: {error}")
+            logger.warning(f"Ayar dosyasi okunamadi: {error}", exc_info=error)
             return {}
 
     # ------------------------------------
@@ -91,7 +95,7 @@ class AudioManager:
 
         settings_store.update(self.settings_path, change)
 
-        print("Hoparlor secimi basariyla kaydedildi.")
+        logger.info("Hoparlor secimi basariyla kaydedildi.")
 
     # ------------------------------------
     # KAYITLI HOPARLORU YUKLEME
@@ -113,13 +117,9 @@ class AudioManager:
 
         for device in devices:
             if device.id == device_id:
-                print(
-                    f"Kayitli hoparlor bulundu: "
-                    f"{device.FriendlyName}"
-                )
                 return device_id
 
-        print("Kaydedilen hoparlor artik bulunamiyor.")
+        logger.info("Kaydedilen hoparlor artik bulunamiyor.")
         return None
 
     # ------------------------------------
@@ -150,7 +150,14 @@ class AudioManager:
 
             previous_outputs[role] = current_device.GetId()
 
-        self.previous_outputs = previous_outputs
+        # Siren calarken olen surecten kalan kayit varsa asil cikislar odur.
+        kept = audio_restore.remember(
+            outputs={str(role.value): device for role, device in previous_outputs.items()}
+        )["outputs"]
+        self.previous_outputs = {
+            role: kept.get(str(role.value), device)
+            for role, device in previous_outputs.items()
+        }
 
         try:
             # Windows'un varsayilan ses cikisini degistir.
@@ -159,15 +166,15 @@ class AudioManager:
                 roles=self.AUDIO_ROLES
             )
 
-            print("Ses cikisi secilen hoparlore degistirildi.")
+            logger.info("Ses cikisi secilen hoparlore degistirildi.")
 
         except Exception:
             # Gecis basarisizsa eski cikislara don.
             try:
                 self.restore_previous_output()
             except Exception as restore_error:
-                print(
-                    f"Ses cikisi kurtarma hatasi: {restore_error}"
+                logger.warning(
+                    f"Ses cikisi kurtarma hatasi: {restore_error}", exc_info=restore_error
                 )
             raise
 
@@ -202,4 +209,4 @@ class AudioManager:
                 + "; ".join(errors)
             )
 
-        print("Eski ses cikislari geri yuklendi.")
+        logger.info("Eski ses cikislari geri yuklendi.")

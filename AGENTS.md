@@ -8,7 +8,7 @@ Sentinel Guard is a Windows alarm for an unattended laptop. It is a deterrent, n
 .venv\Scripts\python -m pytest            # Python tests
 Invoke-Pester tests/usbshield             # USB Shield scripts, needs Pester 5.5 or newer
 .venv\Scripts\python -m ruff check        # not clean yet, add no new errors
-.venv\Scripts\python -m sentinelguard.main
+.venv\Scripts\python -m sentinelguard
 ```
 
 ## Behaviour that must not change without my approval
@@ -18,6 +18,7 @@ Invoke-Pester tests/usbshield             # USB Shield scripts, needs Pester 5.5
 - The first cause of an alarm stays the cause. Later events are logged as "during the alarm".
 - Camera features are off by default. Photos and events never leave the computer.
 - An update is installed only with a valid ed25519 signature and hash, both checked again right before it runs, and never while protection is on.
+- While protection is on, a second process waits for the app to end. If the app is killed, the guard sounds the siren and reopens it. If the guard is killed, the app sounds the siren. Turning protection off with the PIN must end the guard without a sound.
 - USB Shield fails open: if the app dies, the block lifts. It must never lock users out of their own devices.
 
 ## Working rules

@@ -4,13 +4,14 @@ Arayuz (MainWindow) ve sensor / guvenlik modulleri arasindaki baglantiyi
 burada kuruyoruz. Gercek Windows kilit ekrani saglamaz.
 """
 
+import logging
 import queue
 import time
 import winsound
 from tkinter import messagebox
 
 from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
-from sentinelguard.core import alarm_sounds, i18n, protection_state, usb_shield
+from sentinelguard.core import alarm_sounds, audio_restore, guard, i18n, protection_state, usb_shield
 from sentinelguard.core.i18n import t, t_stored
 from sentinelguard.core.camera_capture import (
     CameraCapture,
@@ -30,6 +31,7 @@ from sentinelguard.core.motion_settings import (
 from sentinelguard.core.pin_manager import check_pin_strength
 from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.monitors.input_monitor import InputMonitor
+from sentinelguard.monitors.lid_monitor import LidMonitor
 from sentinelguard.monitors.motion_monitor import MotionMonitor
 from sentinelguard.monitors.power_monitor import PowerMonitor
 from sentinelguard.monitors.usb_monitor import USBMonitor
@@ -48,8 +50,18 @@ from sentinelguard.core.whats_new_state import (
 from sentinelguard.updates.version_manager import APP_VERSION
 
 
+logger = logging.getLogger(__name__)
+
+
 # Olay geçmişi sayfasında gösterilen olay sayısı.
 RECENT_EVENT_LIMIT = 10
+# Bekci surecin acilmasi icin taninan sure ve yoklama araligi.
+GUARD_START_SECONDS = 20.0
+GUARD_CHECK_SECONDS = 1.0
+# Geri acilan uygulama, eski bekci sirenini birakana kadar en cok bu kadar bekler.
+HANDOVER_SECONDS = 5.0
+# tick 50 ms'de bir calisir; bu kadar bosluk bilgisayarin uyudugunu gosterir.
+SLEEP_GAP_SECONDS = 10.0
 _SENSOR_KEYS = {
     "power": "sensor.power", "usb": "sensor.usb",
     "input": "sensor.input", "motion": "sensor.motion",
@@ -120,7 +132,7 @@ class SentinelGuardApp:
             self.event_store = EventStore()
         except Exception as error:
             self.event_store = None
-            print(f"Olay geçmişi başlatılamadı: {error}")
+            logger.warning(f"Olay geçmişi başlatılamadı: {error}", exc_info=error)
 
         # Kamera hatasi korumayi asla durdurmamali.
         self._photo_results = queue.Queue()
@@ -128,7 +140,7 @@ class SentinelGuardApp:
             self.camera_capture = CameraCapture()
         except Exception as error:
             self.camera_capture = None
-            print(f"Kamera modülü başlatılamadı: {error}")
+            logger.warning(f"Kamera modülü başlatılamadı: {error}", exc_info=error)
 
         self.alarm_manager = AlarmManager(audio_manager)
         self._cleanup_orphan_sounds()
@@ -154,13 +166,14 @@ class SentinelGuardApp:
         self.power_monitor = PowerMonitor(self.event_router)
         self.usb_monitor = USBMonitor(self.event_router)
         self.input_monitor = InputMonitor(self.event_router)
+        self.lid_monitor = LidMonitor(self.event_router)
         # Kaldirma alarmi hatasi korumayi asla durdurmamali.
         self._motion_unavailable_logged = False
         try:
             self.motion_monitor = MotionMonitor(self.event_router)
         except Exception as error:
             self.motion_monitor = None
-            print(f"Hareket izleme başlatılamadı: {error}")
+            logger.warning(f"Hareket izleme başlatılamadı: {error}", exc_info=error)
 
         self.main_window = MainWindow(
             root,
@@ -212,6 +225,8 @@ class SentinelGuardApp:
     def _log_event(
         self, code, category, message, photo_path=None, repeating=False
     ):
+        # Gecmis acilamasa bile olay gunlukte kalsin.
+        logger.info("%s: %s", code, message)
         store = getattr(self, "event_store", None)
         if store is None:
             return
@@ -221,7 +236,7 @@ class SentinelGuardApp:
             else:
                 store.add(code, category, message, photo_path=photo_path)
         except Exception as error:
-            print(f"Olay kaydı yazılamadı: {error}")
+            logger.warning(f"Olay kaydı yazılamadı: {error}", exc_info=error)
 
     def get_recent_events(self):
         store = getattr(self, "event_store", None)
@@ -251,7 +266,7 @@ class SentinelGuardApp:
             # Yalnizca pencere basariyla olustuysa kaydet.
             save_last_seen_version(APP_VERSION, settings_path)
         except Exception as error:
-            print(f"Yenilikler penceresi açılamadı: {error}")
+            logger.warning(f"Yenilikler penceresi açılamadı: {error}", exc_info=error)
 
     # --- Alarm fotografi ---
 
@@ -262,7 +277,7 @@ class SentinelGuardApp:
         try:
             alarm_sounds.cleanup_orphans(self._settings_path() or default_settings_path())
         except Exception as error:
-            print(f"Sahipsiz ses temizliği atlandı: {error}")
+            logger.warning(f"Sahipsiz ses temizliği atlandı: {error}", exc_info=error)
 
     def get_sound(self, group):
         return alarm_sounds.selected_path(self._settings_path() or default_settings_path(), group)
@@ -371,7 +386,7 @@ class SentinelGuardApp:
                 camera.capture_async(on_done)
         except Exception as error:
             self._log_event("PHOTO_FAILED", "system", t_stored("event.camera_start_failed"))
-            print(f"Kamera hatası: {error}")
+            logger.warning(f"Kamera hatası: {error}", exc_info=error)
 
     def _drain_photo_results(self):
         results = getattr(self, "_photo_results", None)
@@ -423,7 +438,9 @@ class SentinelGuardApp:
             try:
                 release()
             except Exception as error:
-                print(f"PIN kaydı serbest bırakılamadı: {error}")
+                logger.warning(
+                    f"PIN kaydı serbest bırakılamadı: {error}", exc_info=error
+                )
 
     # Olay gecmisine Turkce yazilir (stored=True); gosterirken event_text cevirir.
     EVENT_NAMES = i18n.Names({
@@ -437,6 +454,8 @@ class SentinelGuardApp:
         "PIN_TIMEOUT": "event.pin_timeout",
         "MONITOR_ERROR": "event.monitor_error",
         "ALL_SENSORS_FAILED": "event.all_sensors_failed",
+        "APP_KILLED": "event.app_killed",
+        "LID_CLOSED": "event.lid_closed",
     }, stored=True)
 
     def _reset_alarm_session(self):
@@ -466,7 +485,7 @@ class SentinelGuardApp:
                 self.alarm_manager.start_alarm(self._session_sound)
         except Exception as error:
             self._alarm_issue("ALARM_FAILED", t_stored("event.alarm_failed"))
-            print(f"Alarm başlatma hatası: {error}")
+            logger.warning(f"Alarm başlatma hatası: {error}", exc_info=error)
             return
         # İş parçacığı başladı. Ses donanımı hataları drain_issues ile kaydedilir.
         if not self._alarm_logged:
@@ -659,24 +678,89 @@ class SentinelGuardApp:
         self.status_var.set(t("status.arming"))
         self.arming_after_id = self.root.after(3000, self.activate_protection)
 
-    def restore_protection(self):
+    def restore_protection(self, after_kill=False):
         try:
             if not protection_state.read_state():
+                audio_restore.finish(self.audio_manager)
                 return
         except (OSError, ValueError, RecursionError):
             self._log_event(
                 "PROTECTION_STATE_CORRUPT", "system", t_stored("event.protection_state_corrupt")
             )
-        self.activate_protection(restoring=True)
+        self.activate_protection(restoring=True, after_kill=after_kill)
 
     def _save_protection_state(self, armed):
         try:
             protection_state.write_state(armed)
+            return True
         except OSError:
             self._log_event(
                 "PROTECTION_STATE_WRITE_FAILED", "system",
                 t_stored("event.protection_state_write_failed"),
             )
+            return False
+
+    # --- Bekci surec ---
+
+    def _start_guard(self):
+        self._guard_seen = False
+        self._guard_failed = False
+        self._next_guard_check = time.monotonic()
+        self._guard_deadline = time.monotonic() + GUARD_START_SECONDS
+        try:
+            guard.start()
+        except OSError as error:
+            self._guard_unavailable(error)
+
+    def _guard_unavailable(self, error=None):
+        # Bekci acilamazsa koruma yine calisir; yalniz oldurulme korumasi eksik kalir.
+        self._guard_failed = True
+        logger.warning("Bekci baslatilamadi", exc_info=error)
+        self._log_event("GUARD_UNAVAILABLE", "system", t_stored("event.guard_unavailable"))
+
+    def _check_guard(self):
+        now = time.monotonic()
+        if getattr(self, "_guard_failed", True) or now < self._next_guard_check:
+            return
+        self._next_guard_check = now + GUARD_CHECK_SECONDS
+        if guard.alive():
+            self._guard_seen = True
+        elif self._guard_seen:
+            self._start_guard()
+            self._fault_event("APP_KILLED")
+        elif now >= self._guard_deadline:
+            self._guard_unavailable()
+
+    def alarm_after_kill(self, dead_pid, waited=0.0):
+        """Bekci uygulamayi geri acti: siren PIN girilene dek calar. Iki siren ust
+        uste binmesin diye once eski bekcinin bitmesini bekle."""
+        if self.closed or not self.security_manager.is_armed:
+            return
+        if guard.alive(dead_pid) and waited < HANDOVER_SECONDS:
+            self.root.after(50, self.alarm_after_kill, dead_pid, waited + 0.05)
+            return
+        self._fault_event("APP_KILLED")
+
+    # --- Kapak ve uyku ---
+
+    def _start_lid_monitor(self):
+        monitor = getattr(self, "lid_monitor", None)
+        if monitor is None:
+            return
+        try:
+            monitor.start_session()
+        except Exception as error:
+            logger.warning("Kapak izleme baslatilamadi", exc_info=error)
+            self._log_event("LID_UNAVAILABLE", "system", t_stored("event.lid_unavailable"))
+
+    def _check_sleep(self):
+        """Uykudan donuste PIN suresini baslat; sahibi PIN girer, girmezse siren calar."""
+        now = time.monotonic()
+        last, self._last_tick = getattr(self, "_last_tick", None), now
+        if last is None or now - last < SLEEP_GAP_SECONDS:
+            return
+        self._log_event("SYSTEM_RESUMED", "system", t_stored("event.system_resumed"))
+        self.event_router.handle_event("INPUT_DETECTED")
 
     def _usb_shield_error(self, error):
         self._log_event(
@@ -686,19 +770,23 @@ class SentinelGuardApp:
     def _release_usb_shield(self):
         usb_shield.release(on_error=self._usb_shield_error)
 
-    def activate_protection(self, *, restoring=False):
+    def activate_protection(self, *, restoring=False, after_kill=False):
         try:
-            self._activate_protection(restoring=restoring)
+            self._activate_protection(restoring=restoring, after_kill=after_kill)
         except Exception:
             # Supheli durumda lease taze kalmasin: birak ve silahlanmayi geri al.
             self._release_usb_shield()
             try:
                 self.security_manager.disarm()
             except Exception as cleanup_error:
-                print(f"Koruma kapatılırken hata: {cleanup_error}")
+                logger.warning(
+                    f"Koruma kapatılırken hata: {cleanup_error}", exc_info=cleanup_error
+                )
             raise
 
-    def _activate_protection(self, *, restoring=False):
+    def _activate_protection(self, *, restoring=False, after_kill=False):
+        """after_kill: bekci sireni caliyor; onu susturacak PIN penceresi icin
+        koruma sensorsuz ya da PIN kilitsiz de kurulur."""
         if getattr(self, "_preview", None):
             try:
                 winsound.PlaySound(None, 0)
@@ -713,14 +801,21 @@ class SentinelGuardApp:
         self._motion_unavailable_logged = False
         self._all_failed_logged = False
         try:
-            self._lock_pin_record()
+            try:
+                self._lock_pin_record()
+            except Exception as error:
+                if not after_kill:
+                    raise
+                logger.warning("PIN kaydi kilitlenemedi", exc_info=error)
             self.security_manager.arm()
             for name in SENSOR_NAMES:
                 try:
                     self.sensor_health[name] = self._start_sensor(name)
                 except Exception as error:
                     self._fail_sensor(name, error, unavailable=name == "motion")
-            if not any(state in WATCHING for state in self.sensor_health.values()):
+            if not after_kill and not any(
+                state in WATCHING for state in self.sensor_health.values()
+            ):
                 raise RuntimeError(t("status.no_sensor"))
         except Exception as error:
             self._log_event("ARM_FAILED", "system", t_stored("event.arm_failed"))
@@ -730,12 +825,20 @@ class SentinelGuardApp:
             try:
                 self.security_manager.disarm()
             except Exception as cleanup_error:
-                print(f"Koruma kapatılırken hata: {cleanup_error}")
+                logger.warning(
+                    f"Koruma kapatılırken hata: {cleanup_error}", exc_info=cleanup_error
+                )
             self.arm_button.configure(state="normal")
             self.status_var.set(t("status.arm_failed", error=error))
             return
 
-        self._save_protection_state(True)
+        self._last_tick = None
+        self._start_lid_monitor()
+        # Bekci yalniz diskte "acik" yazarsa ise yarar.
+        if self._save_protection_state(True):
+            self._start_guard()
+        else:
+            self._guard_unavailable()
         self.next_power_check = time.monotonic()
         rows = [f"{label} {HEALTH_LABELS[self.sensor_health[name]]}"
                 for name, label in SENSOR_NAMES.items()]
@@ -761,7 +864,7 @@ class SentinelGuardApp:
             except Exception as error:
                 self.summary_window = None
                 self.summary_deadline = None
-                print(f"Özet penceresi açılamadı: {error}")
+                logger.warning(f"Özet penceresi açılamadı: {error}", exc_info=error)
                 self._log_event(
                     "SUMMARY_FAILED", "system", t_stored("event.summary_failed")
                 )
@@ -791,13 +894,13 @@ class SentinelGuardApp:
             try:
                 self.set_arm_summary(False)
             except OSError as error:
-                print(f"Özet ayarı kaydedilemedi: {error}")
+                logger.warning(f"Özet ayarı kaydedilemedi: {error}", exc_info=error)
         window, self.summary_window = self.summary_window, None
         self.summary_deadline = None
         try:
             window.destroy()
         except Exception as error:
-            print(f"Özet penceresi kapatılamadı: {error}")
+            logger.warning(f"Özet penceresi kapatılamadı: {error}", exc_info=error)
         if self.security_manager.is_armed:
             self._refresh_baselines()
         self.root.withdraw()
@@ -817,13 +920,15 @@ class SentinelGuardApp:
 
     def _fail_sensor(self, name, error, unavailable=False):
         self.sensor_health[name] = "failed"
-        print(f"{SENSOR_NAMES[name]} izleme hatası: {error}")
+        logger.warning(f"{SENSOR_NAMES[name]} izleme hatası: {error}", exc_info=error)
         monitor = getattr(self, f"{name}_monitor", None)
         if monitor is not None:
             try:
                 monitor.stop_session()
             except Exception as cleanup_error:
-                print(f"Monitör kapatma hatası: {cleanup_error}")
+                logger.warning(
+                    f"Monitör kapatma hatası: {cleanup_error}", exc_info=cleanup_error
+                )
         if unavailable:
             self._report_motion_unavailable()
         else:
@@ -834,7 +939,7 @@ class SentinelGuardApp:
 
     def _handle_delivery_failure(self, error):
         self.monitor_fault = True
-        print(f"SentinelGuard izleme hatası: {error}")
+        logger.warning(f"SentinelGuard izleme hatası: {error}", exc_info=error)
         self._fault_event("MONITOR_ERROR")
 
     def _poll_sensor(self, name):
@@ -864,7 +969,7 @@ class SentinelGuardApp:
         try:
             self.show_pin_window()
         except Exception as error:
-            print(f"PIN penceresi açılamadı: {error}")
+            logger.warning(f"PIN penceresi açılamadı: {error}", exc_info=error)
 
     def show_pin_window(self):
         if self.security_manager.is_armed and not self.pin_window.is_visible:
@@ -881,7 +986,7 @@ class SentinelGuardApp:
                 for code, message in drain_alarm_issues():
                     self._alarm_issue(code, message)
         except Exception as error:
-            print(f"Alarm kayıtları işlenemedi: {error}")
+            logger.warning(f"Alarm kayıtları işlenemedi: {error}", exc_info=error)
 
     def tick(self):
         if self.closed:
@@ -891,7 +996,9 @@ class SentinelGuardApp:
             try:
                 self._drain_photo_results()
             except Exception as error:
-                print(f"Fotoğraf sonuçları işlenemedi: {error}")
+                logger.warning(
+                    f"Fotoğraf sonuçları işlenemedi: {error}", exc_info=error
+                )
 
             self._drain_alarm_issues()
 
@@ -911,6 +1018,14 @@ class SentinelGuardApp:
                             self._handle_delivery_failure(error)
                         except Exception as error:
                             self._fail_sensor(name, error, unavailable=name == "motion")
+                try:
+                    self._check_sleep()
+                    lid = getattr(self, "lid_monitor", None)
+                    if lid is not None:
+                        lid.check_lid()
+                    self._check_guard()
+                except Exception as error:
+                    self._handle_delivery_failure(error)
                 if not self._all_failed_logged and not any(
                     state in WATCHING for state in self.sensor_health.values()
                 ):
@@ -941,13 +1056,14 @@ class SentinelGuardApp:
             self.input_monitor,
             self.usb_monitor,
             self.power_monitor,
+            getattr(self, "lid_monitor", None),
         ):
             if monitor is None:
                 continue
             try:
                 monitor.stop_session()
             except Exception as error:
-                print(f"Monitör kapatma hatası: {error}")
+                logger.warning(f"Monitör kapatma hatası: {error}", exc_info=error)
 
     def on_disarmed(self):
         if getattr(self, "summary_window", None) is not None:
@@ -956,10 +1072,11 @@ class SentinelGuardApp:
             try:
                 window.destroy()
             except Exception as error:
-                print(f"Özet penceresi kapatılamadı: {error}")
+                logger.warning(f"Özet penceresi kapatılamadı: {error}", exc_info=error)
         self._release_usb_shield()
         self._save_protection_state(False)
         self._log_event("DISARMED", "system", t_stored("event.disarmed"))
+        audio_restore.finish(self.audio_manager)
         self._unlock_pin_record()
         self._drain_alarm_issues()
         self._reset_alarm_session()

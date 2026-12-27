@@ -7,11 +7,14 @@ cagirdigi check_motion() gonderir.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
 from sentinelguard.core.i18n import t_stored
 from sentinelguard.monitors.motion_detector import MotionDetector
+
+logger = logging.getLogger(__name__)
 
 READ_FAIL_SECONDS = 3.0
 STOP_JOIN_SECONDS = 2.0
@@ -171,7 +174,7 @@ class MotionMonitor:
                     )
                     self._obstruct_flag.set()
         except Exception as error:
-            print(f"Hareket algılama hatası: {error}")
+            logger.warning(f"Hareket algılama hatası: {error}", exc_info=error)
             with self._lock:
                 # Eski oturumun thread'i yeni oturumun sayacini kirletmesin
                 if stop.is_set():

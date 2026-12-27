@@ -369,7 +369,7 @@ def test_start_alarm_returns_while_output_restore_is_blocked(alarm):
 
 
 @pytest.mark.parametrize("failing_drain", ["photo", "alarm"])
-def test_app_tick_drain_failure_does_not_trigger_sensor_alarm(failing_drain, capsys):
+def test_app_tick_drain_failure_does_not_trigger_sensor_alarm(failing_drain, caplog):
     app = SentinelGuardApp.__new__(SentinelGuardApp)
     app._reset_alarm_session()
     app.closed = False
@@ -394,7 +394,7 @@ def test_app_tick_drain_failure_does_not_trigger_sensor_alarm(failing_drain, cap
     app.alarm_manager.start_alarm.assert_not_called()
     app._log_event.assert_not_called()
     assert not app.monitor_fault
-    assert "test drain error" in capsys.readouterr().out
+    assert "test drain error" in caplog.text
     app.root.after.assert_called_once_with(50, app.tick)
 
 

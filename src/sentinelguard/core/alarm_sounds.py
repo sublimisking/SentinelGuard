@@ -24,6 +24,7 @@ CAUSE_GROUP = {
     "POWER_DISCONNECTED": "power", "MOTION_DETECTED": "motion",
     "CAMERA_OBSTRUCTED": "camera", "PIN_TIMEOUT": "pin",
     "ALL_SENSORS_FAILED": "sensor", "MONITOR_ERROR": "sensor",
+    "APP_KILLED": "sensor", "LID_CLOSED": "motion",
 }
 MAX_BYTES = 10 * 1024 * 1024
 logger = logging.getLogger(__name__)

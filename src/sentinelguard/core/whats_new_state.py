@@ -7,10 +7,13 @@ asla uzerine yazilmaz (diger ayarlar silinmesin).
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from sentinelguard.core import settings_store
 from sentinelguard.core.camera_capture import default_settings_path
+
+logger = logging.getLogger(__name__)
 
 SECTION = "ui"
 KEY = "last_seen_version"
@@ -63,5 +66,5 @@ def save_last_seen_version(
         settings_store.update(path, change, refuse_corrupt=True)
         return True
     except (OSError, ValueError, UnicodeError, TypeError) as error:
-        print(f"Son görülen sürüm kaydedilemedi: {error}")
+        logger.warning(f"Son görülen sürüm kaydedilemedi: {error}", exc_info=error)
         return False

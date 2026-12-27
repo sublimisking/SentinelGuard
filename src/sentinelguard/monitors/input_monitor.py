@@ -1,7 +1,11 @@
+import logging
 import ctypes
 from ctypes import wintypes
 import math
 import time
+
+
+logger = logging.getLogger(__name__)
 
 
 class MouseMovementFilter:
@@ -91,7 +95,7 @@ class InputMonitor:
         self.mouse_filter.reset(self.backend.cursor_position(), self.clock())
         self.input_detected = False
         self.is_monitoring = True
-        print("InputMonitor: İzleme başlatıldı (40 px / 1.5 sn).")
+        logger.info("InputMonitor: İzleme başlatıldı (40 px / 1.5 sn).")
 
     def check_input(self):
         if not self.is_monitoring or self.input_detected:

@@ -1,5 +1,6 @@
 """USB bildirimlerini Tk mesaj dongusunden ayri bir thread uzerinde dinler."""
 
+import logging
 import ctypes
 import queue
 import threading
@@ -7,6 +8,9 @@ import time
 
 import win32con
 import win32gui
+
+
+logger = logging.getLogger(__name__)
 
 
 DBT_DEVNODES_CHANGED = 0x0007
@@ -81,7 +85,9 @@ class USBEventListener:
             self._next_retry = self._clock() + self.RETRY_SECONDS
             self._failures += 1
             if self._failures == 1:
-                print(f"USB tarama hatasi (tekrar denenecek): {error}")
+                logger.warning(
+                    f"USB tarama hatasi (tekrar denenecek): {error}", exc_info=error
+                )
             if self._failures >= self.MAX_SCAN_FAILURES:
                 raise RuntimeError("USB taramasi surekli basarisiz.") from error
             return
@@ -135,7 +141,7 @@ class USBEventListener:
         if self._error is not None:
             self._thread.join(timeout=5.0)
             raise RuntimeError("USB dinleyicisi baslatilamadi.") from self._error
-        print("USB olay dinleyicisi baslatildi.")
+        logger.info("USB olay dinleyicisi baslatildi.")
 
     def _run(self):
         try:

@@ -4,6 +4,7 @@ Güvenlik mantığı bu dosyada bulunmaz. Butonlar app.py'den gelen
 callback'leri çağırır. status_var, işlem geri bildirimlerini taşır.
 """
 
+import logging
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -23,6 +24,9 @@ from sentinelguard.ui.theme import (
     BACKGROUND, CARD, BORDER, PRIMARY, PRIMARY_HOVER, TEXT, MUTED, LAYER_1, LAYER_2,
     LAYER_3, LAYER_4, STRONG_BORDER, font, DANGER, button_style, asset_path,
 )
+
+
+logger = logging.getLogger(__name__)
 
 WHATS_NEW_COUNT = 5
 
@@ -923,7 +927,9 @@ class MainWindow(ctk.CTkFrame):
                 if level in self._sensitivity_labels():
                     self._motion_enabled, self._motion_level = bool(enabled), level
             except Exception as error:
-                print(f"Kaldırma alarmı ayarı okunamadı: {error}")
+                logger.warning(
+                    f"Kaldırma alarmı ayarı okunamadı: {error}", exc_info=error
+                )
         self._show_motion_state()
 
         update_card = ctk.CTkFrame(
@@ -1004,7 +1010,7 @@ class MainWindow(ctk.CTkFrame):
                 if saved in self._language_labels:
                     self._saved_language = saved
             except Exception as error:
-                print(f"Dil ayari okunamadi: {error}")
+                logger.warning(f"Dil ayari okunamadi: {error}", exc_info=error)
         self.language_menu.set(self._language_labels[self._saved_language])
 
     def _on_language_selected(self, label):
@@ -1014,7 +1020,7 @@ class MainWindow(ctk.CTkFrame):
         try:
             self.on_set_language(code)
         except Exception as error:
-            print(f"Dil ayari kaydedilemedi: {error}")
+            logger.warning(f"Dil ayari kaydedilemedi: {error}", exc_info=error)
             self.language_menu.set(self._language_labels[self._saved_language])
             return
         self._saved_language = code
@@ -1036,7 +1042,7 @@ class MainWindow(ctk.CTkFrame):
         try:
             self.on_set_usb_shield(bool(self.usb_shield_switch.get()))
         except Exception as error:
-            print(f"USB Shield ayarı kaydedilemedi: {error}")
+            logger.warning(f"USB Shield ayarı kaydedilemedi: {error}", exc_info=error)
             if self.on_get_usb_shield():
                 self.usb_shield_switch.select()
             else:
@@ -1046,7 +1052,7 @@ class MainWindow(ctk.CTkFrame):
         try:
             self.on_set_arm_summary(bool(self.summary_switch.get()))
         except Exception as error:
-            print(f"Özet ayarı kaydedilemedi: {error}")
+            logger.warning(f"Özet ayarı kaydedilemedi: {error}", exc_info=error)
             if self.on_get_arm_summary():
                 self.summary_switch.select()
             else:
@@ -1058,7 +1064,7 @@ class MainWindow(ctk.CTkFrame):
         try:
             self.on_set_camera_enabled(bool(self.camera_switch.get()))
         except Exception as error:
-            print(f"Kamera ayarı kaydedilemedi: {error}")
+            logger.warning(f"Kamera ayarı kaydedilemedi: {error}", exc_info=error)
             # Kayit basarisizsa anahtar gercek durumu gostersin.
             if self.on_get_camera_enabled is not None:
                 if self.on_get_camera_enabled():
@@ -1115,7 +1121,9 @@ class MainWindow(ctk.CTkFrame):
             self.on_set_motion_settings(enabled, level)
             self._motion_enabled, self._motion_level = enabled, level
         except Exception as error:
-            print(f"Kaldırma alarmı ayarı kaydedilemedi: {error}")
+            logger.warning(
+                f"Kaldırma alarmı ayarı kaydedilemedi: {error}", exc_info=error
+            )
         # Basarisizsa onceki degerlere don.
         self._show_motion_state()
 

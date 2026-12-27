@@ -1,8 +1,12 @@
+import logging
 import time
 
 from sentinelguard.monitors.usb_event_listener import (
     USBEventListener
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class USBMonitor:
@@ -35,7 +39,7 @@ class USBMonitor:
             self.enabled = False
             raise
 
-        print("USBMonitor: Koruma izleme aktif.")
+        logger.info("USBMonitor: Koruma izleme aktif.")
 
     def handle_usb_event(self, event_type, device_path):
 
@@ -58,8 +62,8 @@ class USBMonitor:
 
         self.last_events[key] = now
 
-        print(f"\nUSB OLAYI: {event_type}")
-        print(f"Cihaz: {device_path}")
+        logger.info(f"\nUSB OLAYI: {event_type}")
+        logger.info(f"Cihaz: {device_path}")
 
         # Guvenlik yoneticisine bildir.
         if self.security_manager is not None:
@@ -83,4 +87,4 @@ class USBMonitor:
         finally:
             self.last_events.clear()
 
-        print("USBMonitor: Izleme durduruldu.")
+        logger.info("USBMonitor: Izleme durduruldu.")

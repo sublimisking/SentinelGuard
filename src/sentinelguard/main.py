@@ -8,6 +8,7 @@ import customtkinter as ctk
 from tkinter import messagebox
 
 from sentinelguard.app import SecurityEventRouter, SentinelGuardApp
+from sentinelguard.core import app_log
 from sentinelguard.core.audio_manager import AudioManager
 from sentinelguard.core.i18n import t
 from sentinelguard.core.pin_manager import PinManager, PinStorageError
@@ -15,6 +16,7 @@ from sentinelguard.ui.audio_settings_window import AudioSettingsWindow
 from sentinelguard.ui.pin_setup_window import PinSetupWindow
 from sentinelguard.ui.theme import BACKGROUND, apply_app_icon, center_window, configure_theme
 from sentinelguard.updates.update_controller import UpdateController
+from sentinelguard.updates.version_manager import APP_VERSION
 
 
 # Mevcut testlerin ve importlarin kullanabilmesi icin bu iki fonksiyon
@@ -43,9 +45,12 @@ def ensure_pin_configured(root, pin_manager):
 
 
 def main():
+    app_log.setup()
+    app_log.logger.info("Sentinel Guard %s basladi", APP_VERSION)
     configure_theme()
 
     root = ctk.CTk()
+    root.report_callback_exception = app_log.tk_exception
     root.title("Sentinel Guard")
     apply_app_icon(root)
     root.configure(fg_color=BACKGROUND)
@@ -81,6 +86,7 @@ def main():
         )
 
     except (PinStorageError, OSError, RuntimeError, ValueError) as error:
+        app_log.logger.error("Baslatilamadi", exc_info=error)
         messagebox.showerror(t("main.error_title"), str(error), parent=root)
         root.destroy()
         return

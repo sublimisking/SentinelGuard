@@ -1,4 +1,8 @@
+import logging
+
 import psutil
+
+logger = logging.getLogger(__name__)
 
 
 class PowerMonitor:
@@ -23,9 +27,9 @@ class PowerMonitor:
         self.enabled = self.previous_state is True
 
         if self.enabled:
-            print("PowerMonitor: Sarj korumasi aktif.")
+            logger.info("PowerMonitor: Sarj korumasi aktif.")
         else:
-            print("PowerMonitor: Sarj korumasi devre disi.")
+            logger.info("PowerMonitor: Sarj korumasi devre disi.")
 
     def check_power(self):
         # Sarj korumasi kapaliysa kontrol etme.
@@ -40,7 +44,7 @@ class PowerMonitor:
 
         # Sarj baglantisi yeni kesildiyse olay bildir.
         if self.previous_state is True and current_state is False:
-            print("PowerMonitor: Sarj kablosu cikarildi!")
+            logger.info("PowerMonitor: Sarj kablosu cikarildi!")
 
             self.security_manager.handle_event(
                 "POWER_DISCONNECTED"
@@ -53,5 +57,5 @@ class PowerMonitor:
         self.enabled = False
         self.previous_state = None
 
-        print("PowerMonitor: Izleme durduruldu.")
+        logger.info("PowerMonitor: Izleme durduruldu.")
  

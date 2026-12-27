@@ -36,6 +36,8 @@ class SecurityManager:
         "PERSON_DETECTED",
         "ALL_SENSORS_FAILED",
         "MONITOR_ERROR",
+        "APP_KILLED",
+        "LID_CLOSED",
     })
 
     def __init__(

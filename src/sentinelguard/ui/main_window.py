@@ -62,6 +62,7 @@ SENSOR_TRIGGERS = {
     "MOTION_DETECTED": "lift",
     "CAMERA_OBSTRUCTED": "cover",
     "PERSON_DETECTED": "cover",
+    "LID_CLOSED": "lift",
 }
 
 # Sensor durumu -> i18n anahtari.

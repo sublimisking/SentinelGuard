@@ -11,7 +11,7 @@ import winsound
 from tkinter import messagebox
 
 from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
-from sentinelguard.core import alarm_sounds, i18n, protection_state, usb_shield
+from sentinelguard.core import alarm_sounds, guard, i18n, protection_state, usb_shield
 from sentinelguard.core.i18n import t, t_stored
 from sentinelguard.core.camera_capture import (
     CameraCapture,
@@ -31,6 +31,7 @@ from sentinelguard.core.motion_settings import (
 from sentinelguard.core.pin_manager import check_pin_strength
 from sentinelguard.core.security_manager import SecurityManager
 from sentinelguard.monitors.input_monitor import InputMonitor
+from sentinelguard.monitors.lid_monitor import LidMonitor
 from sentinelguard.monitors.motion_monitor import MotionMonitor
 from sentinelguard.monitors.power_monitor import PowerMonitor
 from sentinelguard.monitors.usb_monitor import USBMonitor
@@ -54,6 +55,13 @@ logger = logging.getLogger(__name__)
 
 # Olay geçmişi sayfasında gösterilen olay sayısı.
 RECENT_EVENT_LIMIT = 10
+# Bekci surecin acilmasi icin taninan sure ve yoklama araligi.
+GUARD_START_SECONDS = 20.0
+GUARD_CHECK_SECONDS = 1.0
+# Eski bekci sirenini birakip ses ayarini geri versin diye beklenen sure (ms).
+REVIVE_ALARM_DELAY_MS = 1500
+# tick 50 ms'de bir calisir; bu kadar bosluk bilgisayarin uyudugunu gosterir.
+SLEEP_GAP_SECONDS = 10.0
 _SENSOR_KEYS = {
     "power": "sensor.power", "usb": "sensor.usb",
     "input": "sensor.input", "motion": "sensor.motion",
@@ -158,6 +166,7 @@ class SentinelGuardApp:
         self.power_monitor = PowerMonitor(self.event_router)
         self.usb_monitor = USBMonitor(self.event_router)
         self.input_monitor = InputMonitor(self.event_router)
+        self.lid_monitor = LidMonitor(self.event_router)
         # Kaldirma alarmi hatasi korumayi asla durdurmamali.
         self._motion_unavailable_logged = False
         try:
@@ -445,6 +454,8 @@ class SentinelGuardApp:
         "PIN_TIMEOUT": "event.pin_timeout",
         "MONITOR_ERROR": "event.monitor_error",
         "ALL_SENSORS_FAILED": "event.all_sensors_failed",
+        "APP_KILLED": "event.app_killed",
+        "LID_CLOSED": "event.lid_closed",
     }, stored=True)
 
     def _reset_alarm_session(self):
@@ -680,11 +691,70 @@ class SentinelGuardApp:
     def _save_protection_state(self, armed):
         try:
             protection_state.write_state(armed)
+            return True
         except OSError:
             self._log_event(
                 "PROTECTION_STATE_WRITE_FAILED", "system",
                 t_stored("event.protection_state_write_failed"),
             )
+            return False
+
+    # --- Bekci surec ---
+
+    def _start_guard(self):
+        self._guard_seen = False
+        self._guard_failed = False
+        self._next_guard_check = time.monotonic()
+        self._guard_deadline = time.monotonic() + GUARD_START_SECONDS
+        try:
+            guard.start()
+        except OSError as error:
+            self._guard_unavailable(error)
+
+    def _guard_unavailable(self, error=None):
+        # Bekci acilamazsa koruma yine calisir; yalniz oldurulme korumasi eksik kalir.
+        self._guard_failed = True
+        logger.warning("Bekci baslatilamadi", exc_info=error)
+        self._log_event("GUARD_UNAVAILABLE", "system", t_stored("event.guard_unavailable"))
+
+    def _check_guard(self):
+        now = time.monotonic()
+        if getattr(self, "_guard_failed", True) or now < self._next_guard_check:
+            return
+        self._next_guard_check = now + GUARD_CHECK_SECONDS
+        if guard.alive():
+            self._guard_seen = True
+        elif self._guard_seen:
+            self._start_guard()
+            self._fault_event("APP_KILLED")
+        elif now >= self._guard_deadline:
+            self._guard_unavailable()
+
+    def alarm_after_kill(self):
+        """Bekci uygulamayi geri acti: koruma kuruluysa siren PIN girilene dek calar."""
+        if not self.closed and self.security_manager.is_armed:
+            self._fault_event("APP_KILLED")
+
+    # --- Kapak ve uyku ---
+
+    def _start_lid_monitor(self):
+        monitor = getattr(self, "lid_monitor", None)
+        if monitor is None:
+            return
+        try:
+            monitor.start_session()
+        except Exception as error:
+            logger.warning("Kapak izleme baslatilamadi", exc_info=error)
+            self._log_event("LID_UNAVAILABLE", "system", t_stored("event.lid_unavailable"))
+
+    def _check_sleep(self):
+        """Uykudan donuste PIN suresini baslat; sahibi PIN girer, girmezse siren calar."""
+        now = time.monotonic()
+        last, self._last_tick = getattr(self, "_last_tick", None), now
+        if last is None or now - last < SLEEP_GAP_SECONDS:
+            return
+        self._log_event("SYSTEM_RESUMED", "system", t_stored("event.system_resumed"))
+        self.event_router.handle_event("INPUT_DETECTED")
 
     def _usb_shield_error(self, error):
         self._log_event(
@@ -747,7 +817,13 @@ class SentinelGuardApp:
             self.status_var.set(t("status.arm_failed", error=error))
             return
 
-        self._save_protection_state(True)
+        self._last_tick = None
+        self._start_lid_monitor()
+        # Bekci yalniz diskte "acik" yazarsa ise yarar.
+        if self._save_protection_state(True):
+            self._start_guard()
+        else:
+            self._guard_unavailable()
         self.next_power_check = time.monotonic()
         rows = [f"{label} {HEALTH_LABELS[self.sensor_health[name]]}"
                 for name, label in SENSOR_NAMES.items()]
@@ -927,6 +1003,14 @@ class SentinelGuardApp:
                             self._handle_delivery_failure(error)
                         except Exception as error:
                             self._fail_sensor(name, error, unavailable=name == "motion")
+                try:
+                    self._check_sleep()
+                    lid = getattr(self, "lid_monitor", None)
+                    if lid is not None:
+                        lid.check_lid()
+                    self._check_guard()
+                except Exception as error:
+                    self._handle_delivery_failure(error)
                 if not self._all_failed_logged and not any(
                     state in WATCHING for state in self.sensor_health.values()
                 ):
@@ -957,6 +1041,7 @@ class SentinelGuardApp:
             self.input_monitor,
             self.usb_monitor,
             self.power_monitor,
+            getattr(self, "lid_monitor", None),
         ):
             if monitor is None:
                 continue

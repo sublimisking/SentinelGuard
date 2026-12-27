@@ -7,7 +7,7 @@ Güvenlik döngüsü app.py, görsel arayüz main_window.py içindedir.
 import customtkinter as ctk
 from tkinter import messagebox
 
-from sentinelguard.app import SecurityEventRouter, SentinelGuardApp
+from sentinelguard.app import REVIVE_ALARM_DELAY_MS, SecurityEventRouter, SentinelGuardApp
 from sentinelguard.core import app_log
 from sentinelguard.core.audio_manager import AudioManager
 from sentinelguard.core.i18n import t
@@ -44,7 +44,7 @@ def ensure_pin_configured(root, pin_manager):
     return dialog.created
 
 
-def main():
+def main(revived=False):
     app_log.setup()
     app_log.logger.info("Sentinel Guard %s basladi", APP_VERSION)
     configure_theme()
@@ -94,6 +94,8 @@ def main():
     root.deiconify()
     root.lift()
     app.restore_protection()
+    if revived:
+        root.after(REVIVE_ALARM_DELAY_MS, app.alarm_after_kill)
     root.mainloop()
 
 

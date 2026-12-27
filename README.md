@@ -21,6 +21,8 @@ Turn protection on before you step away in a library or café. If someone unplug
 
 **[Download the latest version](https://github.com/sublimisking/SentinelGuard/releases/latest)**
 
+Want to know how it got here? Read [why it is built this way](#why-it-is-built-this-way), including what did not work, and [how AI was used](#how-ai-was-used).
+
 ## What sets it off
 
 | Sensor | Trigger | Reaction |
@@ -83,6 +85,69 @@ Sentinel Guard is a deterrent. It makes noise, it does not lock the laptop.
 - With the lift alarm on, a room that goes completely dark also sets off the siren.
 
 Keep using a Windows password and disk encryption. The [threat model](docs/THREAT-MODEL.md) lists each known attack, what the app does about it and what has not been tested.
+
+## Why it is built this way
+
+In a library or café you leave the table for two minutes and the laptop stays there. No program on that laptop can stop someone from carrying it away. Sentinel Guard makes it loud instead, which is a problem for anyone who hopes to go unnoticed.
+
+Everything runs on the laptop itself. There is no account and no server, so the alarm works without internet, but the alarm photos are gone if the laptop is stolen.
+
+The app installs without administrator rights, so you can use it on any account you can log in to. For the same reason, anyone sitting at your unlocked laptop can end it.
+
+If the alarm code hits an error, the siren should start anyway. A false alarm is annoying. An alarm that stays silent is useless.
+
+### What was tried and dropped
+
+| First attempt | Why it was dropped | What replaced it |
+|---|---|---|
+| The siren played on the chosen speaker and errors were only printed | If that speaker had disappeared, the siren never started and nobody was told | Fallback to other sounds, and failures are written to the event history |
+| All sensors were checked in one `try` block | One failing sensor could blind the ones after it | Each sensor fails alone. The siren starts only when none is left |
+| Six rounds of patches to keep the first alarm cause | Every patch to the event queue created a new edge case, and review rejected all six | A simpler rewrite: decide, write the event, then act. It passed its first review |
+| Lift alarm that compared raw camera images | Switching the light on or off looked like movement | Brightness is matched before comparing |
+| Brightness matching alone | A covered lens now looked like a dark room, so covering the camera silenced the alarm | A separate alarm for a covered lens. A room that goes completely dark now triggers it too |
+| Alarm photo and lift alarm on by default | A camera that opens without being asked is wrong in a privacy-minded app | Both are off until you turn them on |
+| Updates checked with SHA256 only | The hash came from the same release as the file, so a stolen GitHub account could have replaced both | ed25519 signature, with the private key kept off GitHub |
+| Locking the whole computer when a USB device appears (considered, never built) | We wanted to stop the new device without locking out the owner | USB Shield blocks only hardware Windows has not seen before |
+| Reacting to USB arrival messages | Devices blocked by USB Shield never sent one, so there was no alarm | The app compares the list of devices before and after |
+| USB Shield as a second installer (v0.1.8) | The updater picked the wrong file and updates failed. The release was withdrawn | One Setup file that contains both, since v0.1.9 |
+
+### What was measured
+
+On 27 December 2026, 522 tests passed and 1 was skipped on Windows 11. They run against fake audio, camera and USB devices, so they say nothing about real hardware.
+
+The lift alarm fires when 60% (low), 45% (medium) or 30% (high) of the image changes. Low used to be 75% and almost never fired. We estimated these numbers and adjusted them by trying, without a proper data set. `tools/camera_probe.py` prints the values for your camera.
+
+Nobody has measured how often it goes off by mistake in a busy café, how much battery the camera uses, or how loud the siren is on different speakers.
+
+### Where it is still weak
+
+- The app is a single process. End it and the alarm is gone.
+- Sleep, a closed lid and the Windows lock screen have not been tested properly.
+- The camera sees people walking behind the laptop. In a busy room the lift alarm may go off for no reason.
+- USB Shield was tried on one Windows 11 Home computer. Whether blocked devices always recover on their own afterwards is not confirmed on hardware.
+- Much of the code still reports problems with `print`, which is lost in the installed app. `ruff` still finds 185 old style errors, so CI does not enforce it.
+
+### What could be improved next
+
+- A second process that sounds the siren when the first one is ended.
+- A defined reaction to sleep and wake-up.
+- Real recordings from cafés and libraries to set the camera thresholds with data.
+- An optional, encrypted copy of the alarm photo outside the laptop.
+- A log file instead of `print`.
+
+## How AI was used
+
+Most of this code was written with AI agents, mainly Claude Code and in some parts GPT models through Codex. Many commits name the model that worked on them.
+
+The maintainer decides what the app does, what happens when a sensor fails, how it looks, and what gets merged or released. The agents write the code and tests, review each other's work and prepare pull requests. Their rules are in [AGENTS.md](AGENTS.md), and [CLAUDE.md](CLAUDE.md) points to that file. Releasing comes up again and again, so it has its own [instructions](.claude/skills/new-version/SKILL.md).
+
+### How agent code is checked
+
+Tests run on every pull request. Larger changes also get a review from an agent that did not write the code. The maintainer approves the merge.
+
+The tests alone would have missed things. The sensor change in v0.1.4 had 284 passing tests when its reviewer sent it back. One reason was that an error while passing on an alarm did not start the siren.
+
+The reviews miss things too. The v0.1.8 updater bug got through because no step tried a real update. The release instructions now have that step.
 
 ## Development
 

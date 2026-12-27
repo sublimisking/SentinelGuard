@@ -11,14 +11,14 @@ Invoke-Pester tests/usbshield             # USB Shield scripts, needs Pester 5.5
 .venv\Scripts\python -m sentinelguard.main
 ```
 
-## Behaviour that must not change without the maintainer
+## Behaviour that must not change without my approval
 
 - An error on the alarm path ends in a siren, never in silence. Write the event first, then act.
 - One failed sensor is switched off and logged. The others keep watching. If all fail, the siren starts.
 - The first cause of an alarm stays the cause. Later events are logged as "during the alarm".
 - Camera features are off by default. Photos and events never leave the computer.
 - An update is installed only with a valid ed25519 signature and hash, both checked again right before it runs, and never while protection is on.
-- USB Shield fails open: if the app dies, the block lifts. It must never lock the owner out of their own devices.
+- USB Shield fails open: if the app dies, the block lifts. It must never lock users out of their own devices.
 
 ## Working rules
 
@@ -31,7 +31,7 @@ Invoke-Pester tests/usbshield             # USB Shield scripts, needs Pester 5.5
 
 ## Git
 
-- No direct push to `main`: branch, pull request, green CI. The maintainer decides on the merge. Merge commits, no squash.
+- No direct push to `main`: branch, pull request, green CI. I decide on the merge. Merge commits, no squash.
 - A commit subject says what changed and why, for example "Skip UsbShield files in the updater because v0.1.8 picked the wrong installer".
 - If a decision changes, update the README in the same pull request.
 - Never commit the signing key, personal data or local paths of a developer machine.

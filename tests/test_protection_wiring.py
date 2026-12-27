@@ -267,15 +267,36 @@ def test_leftover_is_restored_on_disarm(app, speaker):
     assert speaker.level == 0.3
 
 
-@pytest.mark.parametrize("level, speaker_id", [(0.5, "hoparlor"), (1.0, "kulaklik")])
-def test_volume_the_user_changed_or_another_speaker_is_left_alone(speaker, level, speaker_id):
+def test_volume_the_user_changed_is_left_alone(speaker):
     killed_siren(speaker)
-    speaker.level, speaker.id = level, speaker_id
+    speaker.level = 0.5
 
     audio_restore.finish(Mock())
 
-    assert speaker.level == level
+    assert speaker.level == 0.5
     assert audio_restore.load() == {}
+
+
+def test_siren_speaker_is_restored_even_when_headphones_are_the_default(speaker, monkeypatch):
+    killed_siren(speaker)
+    headphones = Speaker(0.8)
+    headphones.id = "kulaklik"
+    monkeypatch.setattr(audio_restore, "AudioUtilities", Mock(
+        GetSpeakers=lambda: headphones, GetAllDevices=lambda: [headphones, speaker]))
+
+    audio_restore.finish(Mock())
+
+    assert (speaker.level, headphones.level) == (0.3, 0.8)
+
+
+def test_failed_output_restore_does_not_block_the_next_speaker_switch(speaker):
+    audio_restore.remember(outputs={"0": "eski"})
+    audio = Mock(restore_previous_output=Mock(side_effect=RuntimeError("aygit yok")))
+
+    audio_restore.finish(audio)
+
+    assert audio.previous_outputs is None
+    assert audio_restore.load() == {"outputs": {"0": "eski"}}
 
 
 def test_real_guard_siren_never_restores(monkeypatch):

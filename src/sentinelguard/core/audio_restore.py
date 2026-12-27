@@ -54,21 +54,29 @@ def clear():
         logger.warning("Ses ayari kaydi silinemedi", exc_info=error)
 
 
+def _speaker(device_id):
+    """Sirenin caldigi hoparlor; varsayilan cikis o arada degismis olabilir."""
+    current = AudioUtilities.GetSpeakers()
+    if str(current.id) == device_id:
+        return current
+    for device in AudioUtilities.GetAllDevices():
+        if str(device.id) == device_id:
+            return device
+    return None
+
+
 def finish(audio_manager):
     """Yarim kalan kaydi uygular. Siren calmiyorken, ana thread'den cagrilir."""
     data = load()
     if not data:
         return
     try:
-        speaker = AudioUtilities.GetSpeakers()
-        volume = speaker.EndpointVolume
-        if (
-            "volume" in data
-            and data.get("speaker") == str(speaker.id)
-            and volume.GetMasterVolumeLevelScalar() >= SIREN_LEVEL
-        ):
-            volume.SetMasterVolumeLevelScalar(data["volume"], None)
-            volume.SetMute(data["mute"], None)
+        speaker = _speaker(data.get("speaker")) if "volume" in data else None
+        if speaker is not None:
+            volume = speaker.EndpointVolume
+            if volume.GetMasterVolumeLevelScalar() >= SIREN_LEVEL:
+                volume.SetMasterVolumeLevelScalar(data["volume"], None)
+                volume.SetMute(data["mute"], None)
         if data.get("outputs"):
             audio_manager.previous_outputs = {
                 ERole(int(role)): device for role, device in data["outputs"].items()
@@ -77,5 +85,7 @@ def finish(audio_manager):
     except Exception as error:
         # Kayit kalir, sonraki kapanista ya da acilista yeniden denenir.
         logger.warning("Sirenden onceki ses ayari geri yuklenemedi", exc_info=error)
+        # Dolu kalirsa sonraki siren secili hoparlore gecmeden calar.
+        audio_manager.previous_outputs = None
         return
     clear()

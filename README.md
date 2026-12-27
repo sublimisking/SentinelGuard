@@ -88,13 +88,13 @@ Keep using a Windows password and disk encryption. The [threat model](docs/THREA
 
 ## Why it is built this way
 
-**The problem.** In a library or café you leave the table for two minutes and the laptop stays there. Software on that laptop cannot stop someone from carrying it away, so Sentinel Guard does not claim to. It makes touching the laptop loud, and that is enough against someone who wants to go unnoticed.
+In a library or café you leave the table for two minutes and the laptop stays there. No program on that laptop can stop someone from carrying it away. Sentinel Guard makes it loud instead, which is a problem for anyone who hopes to go unnoticed.
 
-Three choices follow from that:
+Everything runs on the laptop itself. There is no account and no server, so the alarm works without internet, but the alarm photos are gone if the laptop is stolen.
 
-- **Everything runs locally.** No account and no server, so the alarm also works without internet. The price: evidence photos leave together with a stolen laptop.
-- **No administrator rights for the app.** Anyone can install it on their own account. The price: anyone who can use that account can also end the app.
-- **Errors become noise.** If alarm code fails, the siren should start. A false alarm is annoying, a silent one makes the app useless.
+The app installs without administrator rights, so you can use it on any account you can log in to. For the same reason, anyone sitting at your unlocked laptop can end it.
+
+If the alarm code hits an error, the siren should start anyway. A false alarm is annoying. An alarm that stays silent is useless.
 
 ### What was tried and dropped
 
@@ -104,18 +104,20 @@ Three choices follow from that:
 | All sensors were checked in one `try` block | One failing sensor could blind the ones after it | Each sensor fails alone. The siren starts only when none is left |
 | Six rounds of patches to keep the first alarm cause | Every patch to the event queue created a new edge case, and review rejected all six | A simpler rewrite: decide, write the event, then act. It passed its first review |
 | Lift alarm that compared raw camera images | Switching the light on or off looked like movement | Brightness is matched before comparing |
-| Brightness matching alone | A covered lens now looked like a dark room, so covering the camera silenced the alarm | A separate alarm for a covered lens. The price: a room that goes completely dark also triggers it |
+| Brightness matching alone | A covered lens now looked like a dark room, so covering the camera silenced the alarm | A separate alarm for a covered lens. A room that goes completely dark now triggers it too |
 | Alarm photo and lift alarm on by default | A camera that opens without being asked is wrong in a privacy-minded app | Both are off until you turn them on |
 | Updates checked with SHA256 only | The hash came from the same release as the file, so a stolen GitHub account could have replaced both | ed25519 signature, with the private key kept off GitHub |
-| Locking the whole computer when a USB device appears | The goal was to stop the new device, not the owner | USB Shield blocks only hardware Windows has not seen before |
+| Locking the whole computer when a USB device appears (considered, never built) | We wanted to stop the new device without locking out the owner | USB Shield blocks only hardware Windows has not seen before |
 | Reacting to USB arrival messages | Devices blocked by USB Shield never sent one, so there was no alarm | The app compares the list of devices before and after |
 | USB Shield as a second installer (v0.1.8) | The updater picked the wrong file and updates failed. The release was withdrawn | One Setup file that contains both, since v0.1.9 |
 
 ### What was measured
 
-- **Tests:** 522 passed and 1 skipped on 27 December 2026 (Windows 11). They use fake audio, camera and USB devices, so they check logic, not hardware.
-- **Lift alarm thresholds:** the share of the image that has to change is 60% (low), 45% (medium) or 30% (high). An earlier 75% for low almost never fired. These numbers are estimates adjusted by trying them, not the result of a data set. `tools/camera_probe.py` prints the values for your camera.
-- **Not measured:** the false alarm rate in a busy café, battery use with the camera on, and how loud the siren is on different speakers.
+On 27 December 2026, 522 tests passed and 1 was skipped on Windows 11. They run against fake audio, camera and USB devices, so they say nothing about real hardware.
+
+The lift alarm fires when 60% (low), 45% (medium) or 30% (high) of the image changes. Low used to be 75% and almost never fired. We estimated these numbers and adjusted them by trying, without a proper data set. `tools/camera_probe.py` prints the values for your camera.
+
+Nobody has measured how often it goes off by mistake in a busy café, how much battery the camera uses, or how loud the siren is on different speakers.
 
 ### Where it is still weak
 
@@ -137,11 +139,15 @@ Three choices follow from that:
 
 Most of this code was written with AI agents, mainly Claude Code and in some parts GPT models through Codex. Many commits name the model that worked on them.
 
-- **The maintainer decides** what the app should do, what happens when a sensor fails, how it looks, what gets merged and what gets released.
-- **The agents** write code and tests, review each other's work and prepare pull requests.
-- **The rules** they follow are in [AGENTS.md](AGENTS.md). [CLAUDE.md](CLAUDE.md) only points there. Releasing is a repeated job, so it has its own [instructions](.claude/skills/new-version/SKILL.md).
+The maintainer decides what the app does, what happens when a sensor fails, how it looks, and what gets merged or released. The agents write the code and tests, review each other's work and prepare pull requests. Their rules are in [AGENTS.md](AGENTS.md), and [CLAUDE.md](CLAUDE.md) points to that file. Releasing comes up again and again, so it has its own [instructions](.claude/skills/new-version/SKILL.md).
 
-**How agent code is checked:** tests on every pull request, then for larger changes a review by an agent that did not write the code, then the maintainer's approval. Green tests were not enough: the sensor change of v0.1.4 had 284 passing tests when its reviewer sent it back, among other things because an error while delivering an alarm was not treated as an alarm. The same process also let the v0.1.8 updater bug through, because no step tried a real update. The release instructions now have one.
+### How agent code is checked
+
+Tests run on every pull request. Larger changes also get a review from an agent that did not write the code. The maintainer approves the merge.
+
+The tests alone would have missed things. The sensor change in v0.1.4 had 284 passing tests when its reviewer sent it back. One reason was that an error while passing on an alarm did not start the siren.
+
+The reviews miss things too. The v0.1.8 updater bug got through because no step tried a real update. The release instructions now have that step.
 
 ## Development
 

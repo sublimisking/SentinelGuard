@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from sentinelguard import __main__ as entry
-from sentinelguard.app import REVIVE_ALARM_DELAY_MS, SentinelGuardApp
+from sentinelguard.app import HANDOVER_SECONDS, SentinelGuardApp
 from sentinelguard.core import guard, protection_state
 from sentinelguard.core.security_manager import SecurityManager
 
@@ -24,7 +24,8 @@ def victim():
 
 def watch_in_thread(pid):
     result = []
-    thread = threading.Thread(target=lambda: result.append(guard.watch(pid)))
+    watch = lambda pid: result.append(guard.watch(pid)) or result[-1]
+    thread = threading.Thread(target=guard.run, args=(pid, watch, Mock()))
     thread.start()
     return thread, result
 
@@ -82,7 +83,9 @@ def test_second_guard_for_the_same_app_leaves(victim):
     thread, _ = watch_in_thread(victim.pid)
     wait_until(lambda: real_alive(victim.pid))
 
-    assert guard.watch(victim.pid) is False
+    second = Mock()
+    guard.run(victim.pid, second, Mock())
+    second.assert_not_called()
     assert real_alive(victim.pid)
 
     protection_state.write_state(False)
@@ -111,20 +114,29 @@ def test_siren_plays_until_the_reopened_app_is_armed():
     spawn = Mock(return_value=Mock(poll=Mock(return_value=None)))
     clock = Clock(2.0, lambda: protection_state.write_state(True))
 
-    guard.respond(lambda: siren, spawn, clock, clock.sleep)
+    guard.respond(7, lambda: siren, spawn, clock, clock.sleep)
 
-    spawn.assert_called_once_with(guard.REVIVE_ARG)
+    spawn.assert_called_once_with(guard.REVIVE_ARG, "7")
     siren.stop_alarm.assert_called_once()
     assert clock.now >= 2.0
 
 
-def test_guard_hands_over_just_before_the_app_siren_and_stops_at_once_when_disarmed():
-    for armed, extra in ((True, guard.HANDOVER_SECONDS), (False, 0)):
-        protection_state.write_state(True)
-        clock = Clock(1.0, lambda armed=armed: protection_state.write_state(armed))
-        guard.respond(lambda: Mock(alarm_active=True), Mock(return_value=Mock(poll=Mock(return_value=None))), clock, clock.sleep)
-        assert clock.now == pytest.approx(1.0 + extra, abs=0.11)
-    assert guard.HANDOVER_SECONDS * 1000 < REVIVE_ALARM_DELAY_MS
+def test_guard_counts_as_alive_until_its_siren_has_stopped():
+    seen = []
+    guard.run(424242, lambda pid: True, lambda pid: seen.append(real_alive(pid)))
+
+    assert seen == [True]
+    assert not real_alive(424242)
+
+
+def test_app_siren_waits_for_the_old_guard_but_not_forever(app):
+    app.root = Mock()
+    app.alarm_after_kill(42)
+    assert app.security_manager.alarm_cause is None
+    app.root.after.assert_called_once_with(50, app.alarm_after_kill, 42, 0.05)
+
+    app.alarm_after_kill(42, HANDOVER_SECONDS)
+    assert app.security_manager.alarm_cause == "APP_KILLED"
 
 
 def test_app_that_keeps_closing_is_reopened_a_limited_number_of_times():
@@ -133,7 +145,7 @@ def test_app_that_keeps_closing_is_reopened_a_limited_number_of_times():
     spawn = Mock(return_value=Mock(poll=Mock(return_value=1)))
     clock = Clock(60.0, lambda: protection_state.write_state(False))
 
-    guard.respond(lambda: siren, spawn, clock, clock.sleep)
+    guard.respond(7, lambda: siren, spawn, clock, clock.sleep)
 
     assert spawn.call_count == guard.MAX_REVIVES
     assert clock.now >= 60.0  # siren uygulama acilmasa da surer
@@ -144,7 +156,7 @@ def test_failed_siren_and_failed_launch_do_not_end_the_guard():
     spawn = Mock(side_effect=OSError("x"))
     clock = Clock(20.0, lambda: protection_state.write_state(True))
 
-    guard.respond(Mock(side_effect=RuntimeError("ses yok")), spawn, clock, clock.sleep)
+    guard.respond(7, Mock(side_effect=RuntimeError("ses yok")), spawn, clock, clock.sleep)
 
     assert spawn.call_count == guard.MAX_REVIVES
 
@@ -154,7 +166,7 @@ def test_siren_that_dies_is_started_again():
     siren = Mock(alarm_active=False)
     clock = Clock(0.3, lambda: protection_state.write_state(True))
 
-    guard.respond(lambda: siren, Mock(return_value=Mock(poll=Mock(return_value=None))), clock, clock.sleep)
+    guard.respond(7, lambda: siren, Mock(return_value=Mock(poll=Mock(return_value=None))), clock, clock.sleep)
 
     assert siren.start_alarm.called
 
@@ -178,9 +190,11 @@ def test_entry_point_picks_guard_app_or_revived_app(monkeypatch):
     assert entry.run([guard.WATCH_ARG, "42"]) == 0
     main.assert_not_called()
     entry.run([])
-    main.assert_called_with(revived=False)
-    entry.run([guard.REVIVE_ARG])
-    main.assert_called_with(revived=True)
+    main.assert_called_with(revived_from=None)
+    entry.run([guard.REVIVE_ARG, "42"])
+    main.assert_called_with(revived_from=42)
+    entry.run([guard.REVIVE_ARG, "x"])
+    main.assert_called_with(revived_from=None)
 
 
 def test_guard_does_not_load_the_interface_or_camera():
@@ -244,9 +258,10 @@ def test_guard_that_never_starts_is_recorded_once_and_protection_stays(app):
 
 
 def test_revived_app_sounds_the_siren_only_when_armed(app):
-    app.alarm_after_kill()
+    guard.alive.return_value = False
+    app.alarm_after_kill(42)
     assert app.security_manager.alarm_cause == "APP_KILLED"
 
     app.security_manager.disarm()
-    app.alarm_after_kill()
+    app.alarm_after_kill(42)
     assert app.security_manager.alarm_cause is None

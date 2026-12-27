@@ -6,7 +6,7 @@ from pathlib import Path
 from pycaw.pycaw import AudioUtilities
 from pycaw.constants import EDataFlow, DEVICE_STATE, ERole
 
-from sentinelguard.core import settings_store
+from sentinelguard.core import audio_restore, settings_store
 from sentinelguard.core.i18n import t
 from sentinelguard.core.settings_store import default_settings_path
 
@@ -117,8 +117,6 @@ class AudioManager:
 
         for device in devices:
             if device.id == device_id:
-                logger.info(f"Kayitli hoparlor bulundu: "
-                    f"{device.FriendlyName}")
                 return device_id
 
         logger.info("Kaydedilen hoparlor artik bulunamiyor.")
@@ -152,7 +150,14 @@ class AudioManager:
 
             previous_outputs[role] = current_device.GetId()
 
-        self.previous_outputs = previous_outputs
+        # Siren calarken olen surecten kalan kayit varsa asil cikislar odur.
+        kept = audio_restore.remember(
+            outputs={str(role.value): device for role, device in previous_outputs.items()}
+        )["outputs"]
+        self.previous_outputs = {
+            role: kept.get(str(role.value), device)
+            for role, device in previous_outputs.items()
+        }
 
         try:
             # Windows'un varsayilan ses cikisini degistir.

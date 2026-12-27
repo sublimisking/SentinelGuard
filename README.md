@@ -79,7 +79,7 @@ Alarm photos can show people near your laptop. Follow the privacy rules that app
 
 Sentinel Guard is a deterrent. It makes noise, it does not lock the laptop.
 
-- Ending the app in Task Manager sets off the siren and brings the app back with the PIN window. Someone who ends the app and its guard process at the same moment still gets silence.
+- Ending the app in Task Manager sets off the siren and brings the app back with the PIN window. The guard needs a few seconds to start after you turn protection on. Someone who ends both at the same moment still gets silence.
 - Closing the lid sets off the siren, but if Windows then puts the laptop to sleep the sound stops until it wakes up. Holding the power button stops everything.
 - The PIN window is not a lock screen.
 - With the lift alarm on, a room that goes completely dark also sets off the siren.

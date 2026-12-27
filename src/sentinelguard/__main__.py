@@ -15,7 +15,8 @@ def run(args):
 
     from sentinelguard.main import main
 
-    return main(revived=guard.REVIVE_ARG in args)
+    dead = args[1] if args[:1] == [guard.REVIVE_ARG] and args[1:2] and args[1].isdigit() else None
+    return main(revived_from=int(dead) if dead else None)
 
 
 if __name__ == "__main__":

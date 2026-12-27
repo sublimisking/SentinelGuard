@@ -9,6 +9,7 @@ import winsound
 import comtypes
 from pycaw.pycaw import AudioUtilities
 
+from . import audio_restore
 from .alarm_sounds import validate_pcm_wav
 from .i18n import t_stored
 
@@ -116,8 +117,11 @@ class AlarmManager:
                     # Onceki is parcacigi terk edildiyse bu ayarlar hala sirene
                     # ait olabilir. Cikis degisebildigi icin cihazlar arasinda
                     # eski ses seviyesi ve sessiz mod degerlerini tasima.
-                    old_volume = volume.GetMasterVolumeLevelScalar()
-                    old_mute = volume.GetMute()
+                    kept = audio_restore.remember(
+                        volume=volume.GetMasterVolumeLevelScalar(),
+                        mute=volume.GetMute(),
+                    )
+                    old_volume, old_mute = kept["volume"], kept["mute"]
                     volume.SetMute(0, None)
                     volume.SetMasterVolumeLevelScalar(1.0, None)
                     monitor_volume = True
@@ -225,6 +229,7 @@ class AlarmManager:
                         self.audio_manager.restore_previous_output,
                         t_stored("event.output_restore_failed"),
                     )
+                audio_restore.clear()
             else:
                 # winsound tek kanal kullanir. Kanali durdurmak yeni sireni keser.
                 self._record_issue(

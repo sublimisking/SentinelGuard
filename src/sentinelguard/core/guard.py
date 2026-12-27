@@ -25,9 +25,6 @@ REVIVE_ARG = "--after-kill"
 
 MAX_REVIVES = 3
 REVIVE_WAIT_SECONDS = 5.0
-# Geri acilan uygulamanin sireni app.REVIVE_ALARM_DELAY_MS sonra baslar. Bekci ondan
-# az once susup ses ayarini geri verir; ust uste binerlerse %100 ses kalici olurdu.
-HANDOVER_SECONDS = 1.2
 
 SYNCHRONIZE = 0x00100000
 WAIT_TIMEOUT = 0x102
@@ -97,10 +94,6 @@ def _stamp():
 
 def watch(pid):
     """Uygulama korumayi kapatmadan biterse True doner."""
-    mutex = _kernel32.CreateMutexW(None, False, _mutex_name(pid))
-    if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
-        _kernel32.CloseHandle(mutex)
-        return False
     process = _kernel32.OpenProcess(SYNCHRONIZE, False, pid)
     try:
         # Tutamac yoksa uygulama biz acilmadan bitmistir.
@@ -111,7 +104,6 @@ def watch(pid):
     finally:
         if process:
             _kernel32.CloseHandle(process)
-        _kernel32.CloseHandle(mutex)
 
 
 def _start_siren():
@@ -123,7 +115,7 @@ def _start_siren():
     return siren
 
 
-def respond(siren_factory=_start_siren, spawn=_spawn, clock=time.monotonic, sleep=time.sleep):
+def respond(pid, siren_factory=_start_siren, spawn=_spawn, clock=time.monotonic, sleep=time.sleep):
     """Sireni cal, uygulamayi geri ac, koruma yeniden kaydedilince devret."""
     before = _stamp()
     siren = None
@@ -141,18 +133,32 @@ def respond(siren_factory=_start_siren, spawn=_spawn, clock=time.monotonic, slee
                 launches += 1
                 next_launch = clock() + REVIVE_WAIT_SECONDS
                 try:
-                    app = spawn(REVIVE_ARG)
+                    app = spawn(REVIVE_ARG, str(pid))
                 except OSError:
                     logger.exception("Uygulama yeniden acilamadi")
             # Siren kendi yedekleriyle birlikte dustuyse yeniden dene.
             if siren is not None and not siren.alarm_active:
                 siren.start_alarm()
             sleep(0.1)
-        if not _disarmed():
-            sleep(HANDOVER_SECONDS)
     finally:
         if siren is not None:
             siren.stop_alarm()
+
+
+def run(pid, watch=watch, respond=respond):
+    """Mutex siren susana kadar tutulur: uygulama hem bekcinin yasadigini hem
+    devir sirasinda sirenini biraktigini bundan anlar."""
+    mutex = _kernel32.CreateMutexW(None, False, _mutex_name(pid))
+    try:
+        if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+            return
+        logger.info("Bekci basladi, uygulama %s", pid)
+        if watch(pid):
+            logger.warning("Uygulama koruma acikken bitti, siren caliyor")
+            respond(pid)
+        logger.info("Bekci bitti")
+    finally:
+        _kernel32.CloseHandle(mutex)
 
 
 def main(args):
@@ -163,9 +169,5 @@ def main(args):
         _spawn(WATCH_ARG, str(pid))
         return 0
     app_log.setup(app_log.default_path("guard.log"))
-    logger.info("Bekci basladi, uygulama %s", pid)
-    if watch(pid):
-        logger.warning("Uygulama koruma acikken bitti, siren caliyor")
-        respond()
-    logger.info("Bekci bitti")
+    run(pid)
     return 0

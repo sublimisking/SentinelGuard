@@ -1,12 +1,13 @@
 import pytest
 
-from sentinelguard.core import guard, i18n, protection_state, usb_shield
+from sentinelguard.core import audio_restore, guard, i18n, protection_state, usb_shield
 from sentinelguard.monitors import lid_monitor
 
 
 @pytest.fixture(autouse=True)
 def isolate_protection_state(tmp_path, monkeypatch):
     monkeypatch.setattr(protection_state, "default_path", lambda: tmp_path / "protection_state.json")
+    monkeypatch.setattr(audio_restore, "default_path", lambda: tmp_path / "audio_restore.json")
 
 
 @pytest.fixture(autouse=True)

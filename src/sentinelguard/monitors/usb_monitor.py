@@ -62,8 +62,8 @@ class USBMonitor:
 
         self.last_events[key] = now
 
-        logger.info(f"\nUSB OLAYI: {event_type}")
-        logger.info(f"Cihaz: {device_path}")
+        # device_path seri numarasi tasir; gunluge yazilmaz.
+        logger.info("USB olayi: %s", event_type)
 
         # Guvenlik yoneticisine bildir.
         if self.security_manager is not None:

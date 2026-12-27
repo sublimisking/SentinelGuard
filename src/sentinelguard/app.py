@@ -58,8 +58,8 @@ RECENT_EVENT_LIMIT = 10
 # Bekci surecin acilmasi icin taninan sure ve yoklama araligi.
 GUARD_START_SECONDS = 20.0
 GUARD_CHECK_SECONDS = 1.0
-# Eski bekci sirenini birakip ses ayarini geri versin diye beklenen sure (ms).
-REVIVE_ALARM_DELAY_MS = 1500
+# Geri acilan uygulama, eski bekci sirenini birakana kadar en cok bu kadar bekler.
+HANDOVER_SECONDS = 5.0
 # tick 50 ms'de bir calisir; bu kadar bosluk bilgisayarin uyudugunu gosterir.
 SLEEP_GAP_SECONDS = 10.0
 _SENSOR_KEYS = {
@@ -678,7 +678,7 @@ class SentinelGuardApp:
         self.status_var.set(t("status.arming"))
         self.arming_after_id = self.root.after(3000, self.activate_protection)
 
-    def restore_protection(self):
+    def restore_protection(self, after_kill=False):
         try:
             if not protection_state.read_state():
                 return
@@ -686,7 +686,7 @@ class SentinelGuardApp:
             self._log_event(
                 "PROTECTION_STATE_CORRUPT", "system", t_stored("event.protection_state_corrupt")
             )
-        self.activate_protection(restoring=True)
+        self.activate_protection(restoring=True, after_kill=after_kill)
 
     def _save_protection_state(self, armed):
         try:
@@ -730,10 +730,15 @@ class SentinelGuardApp:
         elif now >= self._guard_deadline:
             self._guard_unavailable()
 
-    def alarm_after_kill(self):
-        """Bekci uygulamayi geri acti: koruma kuruluysa siren PIN girilene dek calar."""
-        if not self.closed and self.security_manager.is_armed:
-            self._fault_event("APP_KILLED")
+    def alarm_after_kill(self, dead_pid, waited=0.0):
+        """Bekci uygulamayi geri acti: siren PIN girilene dek calar. Iki siren ust
+        uste binmesin diye once eski bekcinin bitmesini bekle."""
+        if self.closed or not self.security_manager.is_armed:
+            return
+        if guard.alive(dead_pid) and waited < HANDOVER_SECONDS:
+            self.root.after(50, self.alarm_after_kill, dead_pid, waited + 0.05)
+            return
+        self._fault_event("APP_KILLED")
 
     # --- Kapak ve uyku ---
 
@@ -764,9 +769,9 @@ class SentinelGuardApp:
     def _release_usb_shield(self):
         usb_shield.release(on_error=self._usb_shield_error)
 
-    def activate_protection(self, *, restoring=False):
+    def activate_protection(self, *, restoring=False, after_kill=False):
         try:
-            self._activate_protection(restoring=restoring)
+            self._activate_protection(restoring=restoring, after_kill=after_kill)
         except Exception:
             # Supheli durumda lease taze kalmasin: birak ve silahlanmayi geri al.
             self._release_usb_shield()
@@ -778,7 +783,9 @@ class SentinelGuardApp:
                 )
             raise
 
-    def _activate_protection(self, *, restoring=False):
+    def _activate_protection(self, *, restoring=False, after_kill=False):
+        """after_kill: bekci sireni caliyor; onu susturacak PIN penceresi icin
+        koruma sensorsuz ya da PIN kilitsiz de kurulur."""
         if getattr(self, "_preview", None):
             try:
                 winsound.PlaySound(None, 0)
@@ -793,14 +800,21 @@ class SentinelGuardApp:
         self._motion_unavailable_logged = False
         self._all_failed_logged = False
         try:
-            self._lock_pin_record()
+            try:
+                self._lock_pin_record()
+            except Exception as error:
+                if not after_kill:
+                    raise
+                logger.warning("PIN kaydi kilitlenemedi", exc_info=error)
             self.security_manager.arm()
             for name in SENSOR_NAMES:
                 try:
                     self.sensor_health[name] = self._start_sensor(name)
                 except Exception as error:
                     self._fail_sensor(name, error, unavailable=name == "motion")
-            if not any(state in WATCHING for state in self.sensor_health.values()):
+            if not after_kill and not any(
+                state in WATCHING for state in self.sensor_health.values()
+            ):
                 raise RuntimeError(t("status.no_sensor"))
         except Exception as error:
             self._log_event("ARM_FAILED", "system", t_stored("event.arm_failed"))

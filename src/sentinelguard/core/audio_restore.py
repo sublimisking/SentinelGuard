@@ -1,19 +1,23 @@
 """Sirenden onceki ses ayari diskte.
 
-Siren calarken surec oldurulurse geri yukleme kodu calismaz. Sireni devralan
-surec o anki %100 sesi "eski ayar" sanmasin diye asil ayar burada durur.
+Siren calarken surec oldurulurse geri yukleme kodu calismaz. Bu yuzden asil ayar
+ilk siren baslarken yazilir ve sonraki sirenler onu degistirmez. Geri yuklemek
+yalniz uygulamanin isidir: siren PIN ile susunca ya da uygulama koruma kapaliyken
+acilinca. Bekci hicbir seyi geri yuklemez, boylece devirde iki surec yarismaz.
 """
 
 import json
 import logging
 import os
-import time
 from pathlib import Path
+
+from pycaw.constants import ERole
+from pycaw.pycaw import AudioUtilities
 
 logger = logging.getLogger(__name__)
 
-# Daha eski kayit unutulmustur; kullanici sesini o arada degistirmis olabilir.
-MAX_AGE_SECONDS = 12 * 60 * 60
+# Sirenin ayarladigi seviye. Altindaysa kullanici sesini o arada kendisi degistirmistir.
+SIREN_LEVEL = 0.99
 
 
 def default_path():
@@ -22,25 +26,21 @@ def default_path():
 
 
 def load():
-    path = default_path()
     try:
-        if time.time() - path.stat().st_mtime > MAX_AGE_SECONDS:
-            return {}
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(default_path().read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
 def remember(**values):
-    """Onceki surecten kalan degerleri korur, yalniz eksikleri yazar; gecerli olani doner."""
-    data = {**values, **{key: value for key, value in load().items() if key in values}}
-    merged = {**load(), **data}
+    """Yalniz eksik anahtarlari yazar; asil degerleri doner."""
+    data = {**values, **load()}
     path = default_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(f".{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(merged), encoding="utf-8")
+        temporary.write_text(json.dumps(data), encoding="utf-8")
         os.replace(temporary, path)
     except OSError as error:
         logger.warning("Ses ayari saklanamadi", exc_info=error)
@@ -52,3 +52,30 @@ def clear():
         default_path().unlink(missing_ok=True)
     except OSError as error:
         logger.warning("Ses ayari kaydi silinemedi", exc_info=error)
+
+
+def finish(audio_manager):
+    """Yarim kalan kaydi uygular. Siren calmiyorken, ana thread'den cagrilir."""
+    data = load()
+    if not data:
+        return
+    try:
+        speaker = AudioUtilities.GetSpeakers()
+        volume = speaker.EndpointVolume
+        if (
+            "volume" in data
+            and data.get("speaker") == str(speaker.id)
+            and volume.GetMasterVolumeLevelScalar() >= SIREN_LEVEL
+        ):
+            volume.SetMasterVolumeLevelScalar(data["volume"], None)
+            volume.SetMute(data["mute"], None)
+        if data.get("outputs"):
+            audio_manager.previous_outputs = {
+                ERole(int(role)): device for role, device in data["outputs"].items()
+            }
+            audio_manager.restore_previous_output()
+    except Exception as error:
+        # Kayit kalir, sonraki kapanista ya da acilista yeniden denenir.
+        logger.warning("Sirenden onceki ses ayari geri yuklenemedi", exc_info=error)
+        return
+    clear()

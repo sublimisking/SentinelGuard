@@ -21,6 +21,14 @@ def isolate_guard_and_power(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_speaker(monkeypatch):
+    """Testler gercek ses seviyesine dokunmasin."""
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(audio_restore, "AudioUtilities", Mock())
+
+
+@pytest.fixture(autouse=True)
 def isolate_usb_shield(monkeypatch):
     from unittest.mock import MagicMock
 

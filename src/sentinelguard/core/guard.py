@@ -110,7 +110,7 @@ def _start_siren():
     from sentinelguard.core.alarm_manager import AlarmManager
     from sentinelguard.core.audio_manager import AudioManager
 
-    siren = AlarmManager(AudioManager())
+    siren = AlarmManager(AudioManager(), restore_on_stop=False)
     siren.start_alarm()
     return siren
 

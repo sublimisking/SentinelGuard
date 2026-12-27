@@ -11,7 +11,7 @@ import winsound
 from tkinter import messagebox
 
 from sentinelguard.core.alarm_manager import AlarmManager, get_alarm_sound_path
-from sentinelguard.core import alarm_sounds, guard, i18n, protection_state, usb_shield
+from sentinelguard.core import alarm_sounds, audio_restore, guard, i18n, protection_state, usb_shield
 from sentinelguard.core.i18n import t, t_stored
 from sentinelguard.core.camera_capture import (
     CameraCapture,
@@ -681,6 +681,7 @@ class SentinelGuardApp:
     def restore_protection(self, after_kill=False):
         try:
             if not protection_state.read_state():
+                audio_restore.finish(self.audio_manager)
                 return
         except (OSError, ValueError, RecursionError):
             self._log_event(
@@ -1075,6 +1076,7 @@ class SentinelGuardApp:
         self._release_usb_shield()
         self._save_protection_state(False)
         self._log_event("DISARMED", "system", t_stored("event.disarmed"))
+        audio_restore.finish(self.audio_manager)
         self._unlock_pin_record()
         self._drain_alarm_issues()
         self._reset_alarm_session()

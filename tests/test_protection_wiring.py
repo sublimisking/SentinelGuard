@@ -1,5 +1,6 @@
 """Bekci, kapak ve uyku izlemenin gercekten uygulamaya bagli oldugunu sinar."""
 import logging
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -160,8 +161,11 @@ def test_state_write_survives_a_reader(monkeypatch):
 
 
 class Speaker:
+    id = "hoparlor"
+
     def __init__(self, level):
         self.level, self.mute = level, 0
+        self.EndpointVolume = self
 
     def GetMasterVolumeLevelScalar(self):
         return self.level
@@ -176,20 +180,107 @@ class Speaker:
         self.mute = mute
 
 
-def test_volume_survives_a_process_killed_during_its_siren(monkeypatch):
+@pytest.fixture
+def speaker(monkeypatch):
+    """Ses seviyesi 0.3 olan hoparlor; siren gercekten calmaz."""
     speaker = Speaker(0.3)
+    utilities = Mock(GetSpeakers=lambda: speaker)
     monkeypatch.setattr(alarm_manager, "comtypes", Mock())
     monkeypatch.setattr(alarm_manager, "winsound", Mock(SND_FILENAME=1, SND_ASYNC=2, SND_LOOP=4, SND_NODEFAULT=8))
-    monkeypatch.setattr(alarm_manager, "AudioUtilities", Mock(GetSpeakers=lambda: Mock(EndpointVolume=speaker)))
-    # Olen surec: sesi yukseltti, asil degeri kaydetti, geri yukleyemedi.
-    audio_restore.remember(volume=speaker.level, mute=0)
-    speaker.level = 1.0
+    monkeypatch.setattr(alarm_manager, "AudioUtilities", utilities)
+    monkeypatch.setattr(audio_restore, "AudioUtilities", utilities)
+    return speaker
 
-    siren = alarm_manager.AlarmManager(Mock())
+
+def play(siren):
+    alarm_manager.winsound.PlaySound.reset_mock()
     siren.start_alarm()
-    while not alarm_manager.winsound.PlaySound.called:
-        pass
-    siren.stop_alarm()
+    end = time.monotonic() + 5
+    while not alarm_manager.winsound.PlaySound.called and time.monotonic() < end:
+        time.sleep(0.01)
+    return siren
+
+
+def killed_siren(speaker):
+    """Oldurulen surecin biraktigi hal: ses %100, asil deger diskte."""
+    play(alarm_manager.AlarmManager(Mock(), restore_on_stop=False)).stop_alarm()
+    assert speaker.level == 1.0
+    assert audio_restore.load()["volume"] == 0.3
+
+
+def test_volume_survives_a_process_killed_during_its_siren(speaker):
+    killed_siren(speaker)
+
+    play(alarm_manager.AlarmManager(Mock())).stop_alarm()
 
     assert speaker.level == 0.3
     assert audio_restore.load() == {}
+
+
+def test_guard_stopping_does_not_touch_the_app_siren(speaker):
+    guard_siren = play(alarm_manager.AlarmManager(Mock(), restore_on_stop=False))
+    app_siren = play(alarm_manager.AlarmManager(Mock()))
+
+    guard_siren.stop_alarm()
+    assert speaker.level == 1.0
+    assert audio_restore.load()["volume"] == 0.3
+
+    app_siren.stop_alarm()
+    assert speaker.level == 0.3
+
+
+def test_failed_restore_keeps_the_record_for_the_next_try(speaker):
+    broken = Mock(restore_previous_output=Mock(side_effect=OSError("yok")))
+    play(alarm_manager.AlarmManager(broken)).stop_alarm()
+    assert audio_restore.load()["volume"] == 0.3
+
+    audio_restore.finish(Mock())
+    assert audio_restore.load() == {}
+
+
+def test_stop_during_the_speaker_switch_keeps_the_record(speaker):
+    killed_siren(speaker)
+    siren = alarm_manager.AlarmManager(Mock())
+    siren.audio_manager.switch_to_selected_speaker = lambda: siren.stop_event.set()
+    siren.start_alarm()
+    siren.alarm_thread.join(5)
+
+    assert audio_restore.load()["volume"] == 0.3
+
+
+def test_leftover_is_restored_when_the_app_opens_unprotected(app, speaker):
+    killed_siren(speaker)
+    protection_state.write_state(False)
+
+    app.restore_protection()
+
+    assert speaker.level == 0.3
+    assert audio_restore.load() == {}
+
+
+def test_leftover_is_restored_on_disarm(app, speaker):
+    app.activate_protection()
+    killed_siren(speaker)
+    app.security_manager.disarm()
+    app.on_disarmed()
+
+    assert speaker.level == 0.3
+
+
+@pytest.mark.parametrize("level, speaker_id", [(0.5, "hoparlor"), (1.0, "kulaklik")])
+def test_volume_the_user_changed_or_another_speaker_is_left_alone(speaker, level, speaker_id):
+    killed_siren(speaker)
+    speaker.level, speaker.id = level, speaker_id
+
+    audio_restore.finish(Mock())
+
+    assert speaker.level == level
+    assert audio_restore.load() == {}
+
+
+def test_real_guard_siren_never_restores(monkeypatch):
+    created = Mock()
+    monkeypatch.setattr(alarm_manager, "AlarmManager", created)
+    guard._start_siren()
+
+    assert created.call_args.kwargs == {"restore_on_stop": False}

@@ -29,8 +29,10 @@ def get_alarm_sound_path():
 class AlarmManager:
     STOP_TIMEOUT = 3.0
 
-    def __init__(self, audio_manager):
+    def __init__(self, audio_manager, restore_on_stop=True):
         self.audio_manager = audio_manager
+        # Bekci False verir: ses ayarini yalniz uygulama geri yukler (audio_restore).
+        self.restore_on_stop = restore_on_stop
         self.alarm_active = False
         self.stop_event = threading.Event()
         self.alarm_thread = None
@@ -81,6 +83,8 @@ class AlarmManager:
             action(*args)
         except Exception:
             self._record_issue("ALARM_RESTORE_FAILED", message)
+            return False
+        return True
 
     def _play_alarm(self, stop_event, sound_path=None):
         volume = None
@@ -113,13 +117,15 @@ class AlarmManager:
                     return
 
                 try:
-                    volume = AudioUtilities.GetSpeakers().EndpointVolume
+                    speaker = AudioUtilities.GetSpeakers()
+                    volume = speaker.EndpointVolume
                     # Onceki is parcacigi terk edildiyse bu ayarlar hala sirene
                     # ait olabilir. Cikis degisebildigi icin cihazlar arasinda
                     # eski ses seviyesi ve sessiz mod degerlerini tasima.
                     kept = audio_restore.remember(
                         volume=volume.GetMasterVolumeLevelScalar(),
                         mute=volume.GetMute(),
+                        speaker=str(speaker.id),
                     )
                     old_volume, old_mute = kept["volume"], kept["mute"]
                     volume.SetMute(0, None)
@@ -210,26 +216,29 @@ class AlarmManager:
                 self._restore(
                     winsound.PlaySound, t_stored("event.siren_stop_failed"), None, 0
                 )
-                if old_volume is not None:
-                    self._restore(
+                restored = self.restore_on_stop
+                if restored and old_volume is not None:
+                    restored &= self._restore(
                         volume.SetMasterVolumeLevelScalar,
                         t_stored("event.volume_restore_failed"),
                         old_volume,
                         None,
                     )
-                if old_mute is not None:
-                    self._restore(
+                if self.restore_on_stop and old_mute is not None:
+                    restored &= self._restore(
                         volume.SetMute,
                         t_stored("event.mute_restore_failed"),
                         old_mute,
                         None,
                     )
-                if com_initialized:
-                    self._restore(
+                if self.restore_on_stop and com_initialized:
+                    restored &= self._restore(
                         self.audio_manager.restore_previous_output,
                         t_stored("event.output_restore_failed"),
                     )
-                audio_restore.clear()
+                # Ses okunmadan durduysa eski surecten kalan kayit hala gereklidir.
+                if restored and (old_volume is not None or "volume" not in audio_restore.load()):
+                    audio_restore.clear()
             else:
                 # winsound tek kanal kullanir. Kanali durdurmak yeni sireni keser.
                 self._record_issue(
